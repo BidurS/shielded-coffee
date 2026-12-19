@@ -1,6 +1,6 @@
 {
   "name": "gnoma-pay-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A local MCP server that lets an AI agent prepare private tips through AnomaPay under limits a person sets: a cap per payment, a cap per day, a recipient allowlist and a local ledger. It prepares; a person approves in AnomaPay. No dependencies.",
   "type": "module",
   "main": "dist/integrations/pay-mcp/src/index.js",
@@ -32,7 +32,7 @@
     "privacy"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/fix-imports.mjs",

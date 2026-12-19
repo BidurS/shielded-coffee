@@ -23,6 +23,7 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { isPayAddress, TOKEN_ID } from '../../../shared/anomapay';
 import { toUnits } from './policy';
+import { AGENT_REASON_MAX, checkAgentText, TIP_ENS_NAME, TIP_REF } from '../../../shared/agenttip';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const LEDGER_FILE = 'ledger.json';
@@ -49,6 +50,15 @@ export interface Entry {
   preparedAt: number;
   confirmedAt?: number;
   cancelledAt?: number;
+  /** The tip request link's reference (8 base32 characters) and expiry (Unix milliseconds). Added in 0.2.0. */
+  ref?: string;
+  expiresAt?: number;
+  /** what the link says the tip is for (it goes into the link, unlike memo) */
+  reason?: string;
+  /** the pinned ENS name the agent named the recipient by: the link is then the ENS kind */
+  ens?: string;
+  /** AnomaPay's request id, from the reply line the person pasted to confirm */
+  requestId?: string;
 }
 
 export class LedgerError extends Error {
@@ -65,7 +75,7 @@ const text = (v: unknown, max: number): v is string => typeof v === 'string' && 
 function checkEntry(v: unknown): Entry | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const e = v as Record<string, unknown>;
-  const known = ['id', 'status', 'to', 'label', 'token', 'amount', 'memo', 'preparedAt', 'confirmedAt', 'cancelledAt'];
+  const known = ['id', 'status', 'to', 'label', 'token', 'amount', 'memo', 'preparedAt', 'confirmedAt', 'cancelledAt', 'ref', 'expiresAt', 'reason', 'ens', 'requestId'];
   if (Object.keys(e).some((k) => !known.includes(k))) return null;
   if (typeof e.id !== 'string' || !/^tip_[0-9a-f]{16}$/.test(e.id)) return null;
   if (e.status !== 'prepared' && e.status !== 'confirmed' && e.status !== 'cancelled') return null;
@@ -75,6 +85,10 @@ function checkEntry(v: unknown): Entry | null {
   if (!time(e.preparedAt)) return null;
   if ((e.status === 'confirmed') !== (e.confirmedAt !== undefined) || (e.confirmedAt !== undefined && !time(e.confirmedAt))) return null;
   if ((e.status === 'cancelled') !== (e.cancelledAt !== undefined) || (e.cancelledAt !== undefined && !time(e.cancelledAt))) return null;
+  if ((e.ref === undefined) !== (e.expiresAt === undefined) || (e.ref !== undefined && (typeof e.ref !== 'string' || !TIP_REF.test(e.ref) || !time(e.expiresAt)))) return null;
+  if (e.reason !== undefined && (!text(e.reason, 200) || checkAgentText(e.reason, AGENT_REASON_MAX) !== e.reason)) return null;
+  if (e.ens !== undefined && (typeof e.ens !== 'string' || !TIP_ENS_NAME.test(e.ens))) return null;
+  if (e.requestId !== undefined && (typeof e.requestId !== 'string' || !/^[A-Za-z0-9_-]{4,128}$/.test(e.requestId))) return null;
   return e as unknown as Entry;
 }
 
@@ -122,6 +136,25 @@ export function spent(entries: Entry[], now: number): { units: bigint; freesAt: 
 }
 
 export const newId = (): string => `tip_${randomBytes(8).toString('hex')}`;
+
+/** The date `prune --before` names (YYYY-MM-DD, read as UTC midnight, or a full ISO time in UTC), or null. */
+export function pruneBefore(argv: string[]): number | null {
+  const i = argv.indexOf('--before');
+  const v = i >= 0 ? argv[i + 1] : undefined;
+  if (!v || !/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z)?$/.test(v)) return null;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? t : null;
+}
+
+/** When an entry last changed: confirmed or cancelled, else prepared. */
+const lastTime = (e: Entry) => Math.max(e.preparedAt, e.confirmedAt ?? 0, e.cancelledAt ?? 0);
+
+/**
+ * Which entries `prune` may remove: confirmed or cancelled before `before`, and no longer counting
+ * against the cap at `now`. An entry that still counts stays whatever its date, so pruning never
+ * gives back any of today's allowance; a prepared one stays until the person confirms or cancels it.
+ */
+export const prunable = (e: Entry, before: number, now: number): boolean => e.status !== 'prepared' && lastTime(e) < before && !counts(e, now);
 
 /** Blocks this thread for a few milliseconds: the ledger is tiny and every step on it is synchronous. */
 const pause = (ms: number) => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -191,6 +224,14 @@ export class Ledger {
         }
       }
     }
+  }
+
+  /** Removes what prunable allows (recipient, memo, reason, reference and request id go with it). Returns how many. */
+  prune(before: number): { removed: number; kept: number } {
+    return this.update((entries, now) => {
+      const kept = entries.filter((e) => !prunable(e, before, now));
+      return { entries: kept.length === entries.length ? null : kept, result: { removed: entries.length - kept.length, kept: kept.length } };
+    });
   }
 
   private holds(token: string): boolean {

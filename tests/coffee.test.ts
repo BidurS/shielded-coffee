@@ -154,8 +154,10 @@ describe('coffee button link: where a tip goes', () => {
     const tipPage = coffee.slice(coffee.indexOf('export function CoffeePage'), coffee.indexOf('// ─── An ENS name link'));
     expect(tipPage).not.toMatch(/useSearchParams|location\.search|URLSearchParams|embedQuery|parseCoffeeStyle|searchParams/);
     // The one query the tip page passes on: the wallet-pay beta switch, which only shows a panel.
-    expect([...tipPage.matchAll(/\bsearch\b/g)].length).toBe(2);
-    expect(tipPage).toContain('walletPay={walletPayRequested(search)}');
+    // (A tip request link's page, components/coffee/AgentRequest.tsx, gets the same switch as a boolean.)
+    expect([...tipPage.matchAll(/\bsearch\b/g)].length).toBe(3);
+    expect(tipPage).toContain('<Tip page={page} walletPay={walletPayRequested(search)} />');
+    expect(tipPage).toContain('<AgentRequestPage payload={request} walletPay={walletPayRequested(search)} />');
     // An ENS name link's page reads the query for two things only: its amounts (?a=, through
     // coffeeEnsAmounts, which keeps valid amounts or falls back to 1, 3, 5) and the same wallet-pay
     // switch. Its address comes from the API answer alone, checked by checkCoffeePage (coffeeEnsPage).

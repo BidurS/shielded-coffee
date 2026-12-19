@@ -52,10 +52,12 @@ builds the same pages on their own.
    two buttons, the recipient's tip page on the site and the same page on the IPFS copy, and never
    moves money. Private: the payment, made in AnomaPay. Kept by the bot: the creator's Telegram id,
    username and Pay Address, until `/forgetpay`.
-4. **AI agents.** The read-only `anomapay_*` tools at exploreanoma.com/mcp and the local
-   `gnoma-pay-mcp` server check addresses and prepare links; a person approves each tip in
-   AnomaPay. Private: the payment. Kept: nothing on the hosted tools; a ledger on the person's own
-   machine for `gnoma-pay-mcp`.
+4. **AI agents: your agent asks, you approve.** The `anomapay_*` tools at exploreanoma.com/mcp and
+   the local `gnoma-pay-mcp` server check addresses and prepare a *tip request link*: the creator's
+   tip page with one amount locked, an expiry, and a banner saying the link claims an AI agent made
+   it. The person opens it, compares the fingerprint and approves in AnomaPay or their own wallet;
+   no agent can pay. Private: the payment. Kept: nothing on the hosted tools; a ledger on the
+   person's own machine for `gnoma-pay-mcp`. See [Agent tip requests](#agent-tip-requests).
 
 ### Paying in the AnomaPay app
 
@@ -120,7 +122,8 @@ sequenceDiagram
   list and falls back to a built-in list when it cannot; it never blocks paying.
 - **Three pages:** the builder (`/`, `/labs/coffee`), the tip page (`/coffee#…`, or
   `/coffee/<name>.eth` for an ENS name link) and a sandboxed button for other sites
-  (`/embed/coffee?…#…`, iframe or plain link).
+  (`/embed/coffee?…#…`, iframe or plain link). A fourth, `/coffee/pair#<key>`, pairs a local
+  agent's key with this browser (see [Agent tip requests](#agent-tip-requests)).
 - **Put it in your bios.** After the link is made, the builder offers a ready line for 13 places
   creators post (X, Farcaster, Telegram, GitHub, YouTube, Instagram, TikTok, Bluesky, Discord,
   Twitch, Linktree, Mastodon, LinkedIn): the link and the 10 + 10 fingerprint, cut to fit that
@@ -222,6 +225,33 @@ routes, and are pinned by tests.
     `https://exploreanoma.com/tx/<hash>` (Gnoma Explorer, the independent Anoma explorer; an
     absolute link, so the IPFS copy uses it too).
 
+## Agent tip requests
+
+An agent never pays. It hands the person a link, and the person decides.
+
+- **The link.** A tip request link is a tip page (payload version 3, `shared/agenttip.ts`) with one
+  amount locked, an expiry (24 hours by default, at most 7 days), a short reason and agent label,
+  a reference, and a hash of the recipient's address. The page shows the pay controls only if the
+  address it will pay matches that hash, leads with "This link says an AI agent made it. Anyone can
+  make such a link.", and keeps the label and reason folded away as the link's own words.
+- **First time, ask twice.** The first time a browser pays a recipient, and when it already paid
+  the same request, the page asks for an extra confirmation. Once expired, the link opens the
+  creator's normal tip page.
+- **Reply line.** After a settled wallet payment the page shows `Done: <reference> <request id>`,
+  which the person may paste back to the agent. It proves nothing about the payment.
+- **Where links come from.** The hosted tool `anomapay_tip_request` takes a Pay Address, a tip
+  link, an ENS name or a short code; a recipient from a name or code is marked `verified: false`.
+  `gnoma-pay-mcp` (0.2.0) makes the same links on the person's own machine, inside their caps and
+  allowlist, and records the reason and reference in its local ledger (`prune` removes old entries).
+- **Pairing (optional).** `gnoma-pay-mcp pair` makes a key on the person's machine and prints a
+  `/coffee/pair#<key>` link. In their own browser the person checks the key's fingerprint and types
+  a name; links that key signs then read "A link from an agent you paired". Only the title changes:
+  the fingerprint, the locked amount and the first-time confirmation stay. Pairing does not protect
+  against a program that can already read files on that computer.
+
+Formats and the exact page rules: [public/coffee/llms.txt](public/coffee/llms.txt) (section 2) and
+[integrations/pay-mcp](integrations/pay-mcp/).
+
 ## What is private, and what is not
 
 | | Private | Public or visible |
@@ -234,6 +264,7 @@ routes, and are pinned by tests.
 | Where a button is embedded | the page path and query of the embedding site | the button (iframe) sends the embedding site's origin as the referrer, and exploreanoma.com counts it |
 | Wallet pay (beta) | the recipient (the in-progress record naming the creator stays in the payer's browser localStorage) | the supporter's wallet address and the deposit amount are public on BNB Chain |
 | Telegram bot | | keeps the creator's Telegram user id, username and Pay Address until `/forgetpay` |
+| Agent tip requests | the reason, label and reference stay in the link's fragment; paired keys and paid requests are remembered in the payer's browser only | anyone who has the link can read them; `gnoma-pay-mcp` keeps a ledger on the person's own machine |
 
 AnomaPay is not available in every region, and it screens addresses on its own servers (a refused
 region gets HTTP 451; a wallet can be declined). Shielded Coffee shows AnomaPay's answer, cannot
@@ -285,7 +316,8 @@ link helpers, the tip page and builder
 markup rules, the button and its resize protocol, the CSP and the live check, all four languages,
 wallet-pay pins, caps and signing data, adding BNB Chain to a wallet, wallet discovery and the
 pending-tip record, the bio lines against every platform's limit, the integration guide (its example and both encoders are
-decoded by the site's own decoder), the Telegram `/tip` parsing and both MCP integrations. No test
+decoded by the site's own decoder), tip request links (encoding, the recipient hash, expiry, the
+reply line, pairing and signatures), the Telegram `/tip` parsing and both MCP integrations. No test
 moves money; AnomaPay and the wallet are stubbed.
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the same on every push and pull
@@ -311,8 +343,8 @@ those two lines.
 | --- | --- |
 | [integrations/link-api](integrations/link-api/) | the ENS name link and short code endpoints of exploreanoma.com (reference code; it runs inside the explorer's Worker) |
 | [integrations/telegram-bot](integrations/telegram-bot/) | `/tip` in any Telegram chat, live on @Exploreanomabot (reference code; it runs inside the explorer's Worker) |
-| [integrations/hosted-mcp](integrations/hosted-mcp/) | the three `anomapay_*` tools of exploreanoma.com/mcp (tested here) |
-| [integrations/pay-mcp](integrations/pay-mcp/) | a local MCP server: an agent prepares tips inside a per-tip cap, a daily cap and an allowlist; a person approves in AnomaPay (tested here) |
+| [integrations/hosted-mcp](integrations/hosted-mcp/) | the four `anomapay_*` tools of exploreanoma.com/mcp, tip requests included (tested here) |
+| [integrations/pay-mcp](integrations/pay-mcp/) | a local MCP server: an agent prepares tip request links inside a per-tip cap, a daily cap and an allowlist, optionally signed with a paired key; a person approves (tested here) |
 
 None of them can move money: each hands a person a link to approve.
 

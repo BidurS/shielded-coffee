@@ -1,5 +1,5 @@
 import { Check, ExternalLink, Lock, Minus, Plus, Send, TriangleAlert } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   checkCoffeePage, COFFEE_NAME_MAX, COFFEE_NOTE_MAX, coffeeLinks, encodeCoffeePage, FALLBACK_TOKENS, isAmount,
@@ -423,6 +423,8 @@ function AgentGuide() {
 
 // ─── The tip page (/coffee#<page>) ────────────────────────────────
 
+const AgentRequestPage = lazy(() => import('@/components/coffee/AgentRequest'));
+
 export function CoffeePage() {
   // Under BrowserRouter (/coffee#p) and HashRouter (/#/coffee#p) alike, the router's own hash is #p.
   const { hash, search } = useLocation();
@@ -430,10 +432,13 @@ export function CoffeePage() {
   const page = useMemo(() => readCoffeeHash(hash), [hash]);
   useTitle(page ? t('cof.p.title', { name: page.name }) : t('cof.title'));
   useNoindex();
+  // A tip request link (payload version 3, starting "Aw"): its own chunk, which checks it fully.
+  const request = !page && /^#Aw[A-Za-z0-9_-]+$/.test(hash) ? hash.slice(1) : null;
   // The tab reads "Tip {name} privately · Shielded Coffee": the product, not the explorer, is what the payer opened.
   useEffect(() => {
-    document.title = page ? t('cof.p.docTitle', { name: page.name }) : t('cof.title');
-  }, [page, t]);
+    if (!request) document.title = page ? t('cof.p.docTitle', { name: page.name }) : t('cof.title');
+  }, [page, request, t]);
+  if (request) return <Suspense fallback={null}><AgentRequestPage payload={request} walletPay={walletPayRequested(search)} /></Suspense>;
   if (!page) {
     return (
       <div className="gutter mx-auto max-w-[560px] pt-10">

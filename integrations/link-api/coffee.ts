@@ -17,12 +17,24 @@ import { COFFEE_SHORT_CODE, COFFEE_SHORT_LANGS, type CoffeeEnsAnswer } from '../
 // Host modules (the Gnoma Explorer Worker), not part of this repository: integrations/link-api/README.md.
 import { readCapped } from './readCapped';
 import { EnsUnavailable, ensName, resolveEnsText } from './ens';
-import type { Env } from './env';
+import { limiterKey, type Env } from './env';
 
 /** The ENS text record key an ENS name link reads: lower case, exactly. */
 export const ANOMAPAY_ENS_RECORD = 'anomapay';
 
 type Ctx = Context<{ Bindings: Env }>;
+
+/**
+ * The ENS lookup's own limit: 60 a minute per address on the explorer limiter, on a key of its own
+ * (`coffee-ens:<ip>`). The route's middleware (in the host Worker) and the hosted MCP tool
+ * anomapay_tip_request (integrations/hosted-mcp, through the host) both ask here, so an agent's lookups and a page's share
+ * one allowance. A limiter that cannot be reached lets the lookup through, like every limit here.
+ */
+export const coffeeEnsKey = (ip: string | undefined): string => `coffee-ens:${limiterKey(ip)}`;
+export async function coffeeEnsAllowed(env: Pick<Env, 'RATE_LIMIT_EXPLORER'>, ip: string | undefined): Promise<boolean> {
+  const r = await (env.RATE_LIMIT_EXPLORER?.limit({ key: coffeeEnsKey(ip) }) ?? Promise.resolve({ success: true })).catch(() => ({ success: true }));
+  return r.success;
+}
 const CORS = { 'access-control-allow-origin': '*' };
 
 /**

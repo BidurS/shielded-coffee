@@ -15,6 +15,7 @@ import './index.css';
  *   /coffee#<page>   the tip page; the whole page is in the URL fragment, which no server sees
  *   /coffee/<name>.eth  an ENS name link's tip page: the Pay Address from the name's `anomapay`
  *                    text record, read through Gnoma's API (src/lib/coffee-links.ts)
+ *   /coffee/pair#<key>  pairs a local agent's signing key with this browser (gnoma-pay-mcp pair)
  *   /embed/coffee    the tip button other sites frame
  * Each also under /zh, /ko and /vi. `vite build --mode ipfs` routes in the hash instead (#/coffee#…),
  * for hosts that cannot rewrite deep links (IPFS gateways).
@@ -24,6 +25,8 @@ const PayShell = lazy(() => import('@/components/coffee/PayShell'));
 const CoffeeBuilder = lazy(() => import('@/pages/Coffee').then((m) => ({ default: m.CoffeeBuilder })));
 const CoffeePage = lazy(() => import('@/pages/Coffee').then((m) => ({ default: m.CoffeePage })));
 const CoffeeEnsPage = lazy(() => import('@/pages/Coffee').then((m) => ({ default: m.CoffeeEnsPage })));
+// Pairing an agent's key with this browser (gnoma-pay-mcp pair): its own chunk, no network call.
+const CoffeePair = lazy(() => import('@/components/coffee/PairPage'));
 const Embed = lazy(() => import('@/pages/Embed'));
 
 const Fallback = () => <Skeleton className="h-[60vh] w-full rounded-xl" />;
@@ -41,6 +44,7 @@ function App() {
             <Route path="embed/:widget" element={<Embed />} />
             <Route element={<PayShell />}>
               <Route path="coffee" element={<CoffeePage />} />
+              <Route path="coffee/pair" element={<CoffeePair />} />
               <Route path="coffee/:name" element={<CoffeeEnsPage />} />
               <Route path="labs/coffee" element={<CoffeeBuilder />} />
               <Route index element={<CoffeeBuilder />} />

@@ -11,6 +11,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { AMOUNT, FINGERPRINT_CHARS, isAmount, payFingerprint, TOKEN_ID } from '../../../shared/anomapay';
 import { UNSAFE_TEXT } from '../../../shared/text';
+import { TIP_ENS_NAME } from '../../../shared/agenttip';
 
 /** Amounts are compared exactly, as integers of 10^-18 of a token (no token here has more decimals). */
 export const DECIMALS = 18;
@@ -39,6 +40,12 @@ export interface AllowEntry {
   tail: string;
   /** the whole address, when the person listed it: then only this exact address matches */
   address?: string;
+  /**
+   * An ENS name pinned to that whole address (`label=name.eth@<Pay Address>`): an agent may then
+   * name the recipient by the name, and the link it gets makes the tip page look the name up again
+   * and refuse to pay if it no longer points to this address. This server never looks a name up.
+   */
+  ens?: string;
 }
 
 export interface Policy {
@@ -64,8 +71,10 @@ const FINGERPRINT = new RegExp(`^(${BASE58_RUN})(?:…|\\.{3})(${BASE58_RUN})$`)
 export const LABEL_MAX = 40;
 
 /**
- * The allowlist: entries separated by commas or new lines, each `label=<Pay Address>` or
- * `label=<first 10>...<last 10>` (the fingerprint AnomaPay's own screens let a person compare).
+ * The allowlist: entries separated by commas or new lines, each `label=<Pay Address>`,
+ * `label=<first 10>...<last 10>` (the fingerprint AnomaPay's own screens let a person compare) or
+ * `label=<name>.eth@<Pay Address>` (an ENS name pinned to the whole address; a fingerprint is not
+ * enough for a name, since whoever controls the name can point it at a look-alike).
  */
 export function parseAllow(text: string): { allow: AllowEntry[]; problems: string[] } {
   const allow: AllowEntry[] = [];
@@ -83,6 +92,22 @@ export function parseAllow(text: string): { allow: AllowEntry[]; problems: strin
     }
     if (allow.some((a) => a.label.toLowerCase() === label.toLowerCase())) {
       problems.push(`GNOMA_PAY_ALLOW entry ${n}: the label "${label}" is used twice`);
+      continue;
+    }
+    const at = value.indexOf('@');
+    if (at > 0 || /\.eth$/i.test(value)) {
+      const name = (at > 0 ? value.slice(0, at) : value).trim().toLowerCase();
+      const pinned = at > 0 ? value.slice(at + 1).trim() : '';
+      const fp = payFingerprint(pinned);
+      if (!TIP_ENS_NAME.test(name) || !fp) {
+        problems.push(`GNOMA_PAY_ALLOW entry ${n} ("${label}"): an ENS name must be pinned to the whole Pay Address, as label=<name>.eth@<Pay Address>; a fingerprint or a name alone is not accepted`);
+        continue;
+      }
+      if (allow.some((a) => a.ens === name)) {
+        problems.push(`GNOMA_PAY_ALLOW entry ${n} ("${label}"): the name is listed twice`);
+        continue;
+      }
+      allow.push({ label, ...fp, address: pinned, ens: name });
       continue;
     }
     const whole = payFingerprint(value);

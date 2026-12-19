@@ -1,5 +1,5 @@
 import { ExternalLink } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FALLBACK_TOKENS, networkLabel, tipTarget, type CoffeePage as Page } from '@shared/anomapay';
 import { CopyControl } from '@/components/ui';
 import { useAnomaPay, type AnomaPayReach } from '@/lib/anomapay';
@@ -27,8 +27,16 @@ const CoffeeWalletPay = lazy(() => import('@/pages/CoffeeWalletPay'));
  * address, tipTarget's: no second source. `preview` draws it inside the builder: no request to
  * AnomaPay, links inert, no sticky bar or hand-off. `walletPay` adds the wallet-pay beta below the
  * slip (never in the preview), built from the same checked address.
+ *
+ * A tip request link (components/coffee/AgentRequest.tsx) adds `banner` at the top of the slip and
+ * `locked` (the one amount, no amount picker). While `gate` is set it stands in for every way to pay
+ * (the Pay slot, the other ways, the sticky bar and the wallet panel) until the person confirms.
+ * `onWalletSettled` hears that the wallet payment this page started for `settleTag` settled; `after` goes below the slip.
  */
-export function Tip({ page, preview, onPreviewPay, placeholder, walletPay, ens }: { page: Page; preview?: boolean; onPreviewPay?: () => void; /** the builder's stand-in name, drawn faint */ placeholder?: boolean; walletPay?: boolean; /** an ENS name's page: the address came from this name's anomapay record */ ens?: string }) {
+export function Tip({ page, preview, onPreviewPay, placeholder, walletPay, ens, banner, locked, gate, settleTag, onWalletSettled, after }: {
+  page: Page; preview?: boolean; onPreviewPay?: () => void; /** the builder's stand-in name, drawn faint */ placeholder?: boolean; walletPay?: boolean; /** an ENS name's page: the address came from this name's anomapay record */ ens?: string;
+  banner?: ReactNode; locked?: boolean; gate?: ReactNode; /** which request a wallet payment is for (AgentRequest) */ settleTag?: string; onWalletSettled?: (requestId: string | null) => void; after?: ReactNode;
+}) {
   const t = useT();
   const live = useAnomaPay(!preview);
   const reach = preview ? NO_REACH : live;
@@ -87,7 +95,7 @@ export function Tip({ page, preview, onPreviewPay, placeholder, walletPay, ens }
   };
   const pay = (ref?: React.Ref<HTMLAnchorElement>) => <PayButton href={problem ? null : target.payUrl} amount={amount} symbol={symbol} onPay={onPay} onDisabled={onDisabled} linkRef={ref} />;
   const pageUrl = typeof location === 'undefined' ? '' : location.href;
-  const withWallet = !!walletPay && !preview;
+  const withWallet = !!walletPay && !preview && !gate;
 
   return (
     <div className="@container">
@@ -102,14 +110,15 @@ export function Tip({ page, preview, onPreviewPay, placeholder, walletPay, ens }
             <HandOff name={page.name} amount={amount} symbol={symbol} head={target.head} tail={target.tail} payUrl={target.payUrl} onChange={changeAmount} onWallet={withWallet ? toWallet : undefined} />
           ) : (
             <div className="divide-y divide-line">
-              <div className="px-5 py-4 @min-[640px]:p-6">
+              {banner && <div className="px-5 py-4 @min-[640px]:p-6">{banner}</div>}
+              {!locked && <div className="px-5 py-4 @min-[640px]:p-6">
                 <AmountPicker amounts={page.amounts} symbol={symbol} network={network} choice={choice} onChoice={(c) => { setChoice(c); setOtherShown(false); }} other={other} onOther={setOther} problem={otherShown ? problem : null} onOtherBlur={() => setOtherShown(other.trim() !== '')} />
-              </div>
+              </div>}
               <div className="px-5 py-4 @min-[640px]:p-6">
                 <RecipientCheck name={page.name} head={target.head} tail={target.tail} address={target.address} />
               </div>
               <div ref={slot} className="space-y-3 px-5 py-4 @min-[640px]:p-6">
-                {blocked ? (
+                {gate ? gate : blocked ? (
                   <Blocked name={page.name} address={target.address} payUrl={target.payUrl} headingRef={blockedHeading} inert={preview} />
                 ) : (
                   <>
@@ -118,7 +127,7 @@ export function Tip({ page, preview, onPreviewPay, placeholder, walletPay, ens }
                     <PayNeeds unreachable={reach?.state === 'unreachable'} checking={!reach && slow} disabled={!!problem || !target.payUrl} inert={preview} />
                   </>
                 )}
-                <OtherWays address={target.address} sendUrl={target.sendUrl} head={target.head} pageUrl={pageUrl} inert={preview} />
+                {!gate && <OtherWays address={target.address} sendUrl={target.sendUrl} head={target.head} pageUrl={pageUrl} inert={preview} />}
               </div>
             </div>
           )}
@@ -127,10 +136,11 @@ export function Tip({ page, preview, onPreviewPay, placeholder, walletPay, ens }
         {withWallet && (
           <div ref={wallet} className="scroll-mt-4">
             <Suspense fallback={null}>
-              <CoffeeWalletPay page={page} address={target.address} head={target.head} tail={target.tail} amount={amount} />
+              <CoffeeWalletPay page={page} address={target.address} head={target.head} tail={target.tail} amount={amount} settleTag={settleTag} onSettled={onWalletSettled} />
             </Suspense>
           </div>
         )}
+        {after}
         </div>
         <div className="hidden min-w-0 @5xl:col-start-1 @5xl:row-start-2 @5xl:block">
           <NextSteps symbol={symbol} network={network} />
@@ -139,7 +149,7 @@ export function Tip({ page, preview, onPreviewPay, placeholder, walletPay, ens }
           <PrivacySplit />
         </div>
       </div>
-      {!preview && !handedOff && (
+      {!preview && !handedOff && !gate && (
         <StickyPayBar slot={slot} head={target.head} tail={target.tail} blocked={blocked} onSeeOptions={seeOptions}>
           {pay()}
         </StickyPayBar>

@@ -1,6 +1,6 @@
 # Hosted MCP tools: `anomapay_*`
 
-Three tools on the Gnoma Explorer's public MCP server, `POST https://exploreanoma.com/mcp`
+Four tools on the Gnoma Explorer's public MCP server, `POST https://exploreanoma.com/mcp`
 (Model Context Protocol, stateless Streamable HTTP, no key needed), that let any AI agent help with
 a private payment without being able to make one:
 
@@ -8,10 +8,13 @@ a private payment without being able to make one:
 | --- | --- |
 | `anomapay_verify_pay_address` | whether a string is a well-formed Pay Address (characters, length, CRC-32), and its fingerprint to compare in AnomaPay |
 | `anomapay_pay_request` | the AnomaPay payment-request link (recipient, token, amount filled in) and the Shielded Coffee tip page, on exploreanoma.com and on gnoma.eth.limo |
+| `anomapay_tip_request` | a tip request link: the creator's tip page (from a Pay Address, a tip link, an ENS name or a short code) with one amount locked, an expiry and the recipient pinned by a hash; a recipient from a name or code is marked `verified: false` |
 | `anomapay_supported` | the tokens and formats a link can name, and what these tools cannot do |
 
-They read no database, keep nothing, hold no secret and never call AnomaPay. A person opens the
-link and approves in AnomaPay with their own wallet. They cannot tell whether AnomaPay will accept a
+They keep nothing, hold no secret and never call AnomaPay. Three are plain byte work;
+`anomapay_tip_request` may make one ENS lookup (through the host's ENS route, under the same
+per-address limit as the tip page's) and one read of a stored short code, which the host passes in
+(`Deps`). A person opens the link and approves in AnomaPay or their own wallet. They cannot tell whether AnomaPay will accept a
 payer or a recipient (AnomaPay screens addresses and refuses some regions on its own servers), and
 they say so in every answer.
 

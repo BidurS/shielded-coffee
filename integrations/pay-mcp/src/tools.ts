@@ -3,17 +3,21 @@
  *
  *   policy            what the person allows: caps, recipients, tokens, what is left today
  *   check_recipient   is this a Pay Address, what is its fingerprint, is it on the allowlist
- *   prepare_tip       check everything, write the ledger, hand back the link for the person
+ *   prepare_tip       check everything, write the ledger, hand back the tip request link for the person
  *   list_tips         what was prepared, confirmed or cancelled (a link again only while today's limits still allow it)
  *   confirm_tip       record that the person said they paid
  *   cancel_tip        record that a prepared tip will not be paid
  *
- * There is no tool that pays. The link prepare_tip returns opens AnomaPay (or the Shielded Coffee
- * page) with the recipient, token and amount filled in; the person reads it there, compares the
- * fingerprint and approves with their own wallet. No key is read, asked for or accepted anywhere
- * in this package, and it makes no network call at all.
+ * There is no tool that pays. The link prepare_tip returns is a tip request link (shared/agenttip.ts):
+ * the Shielded Coffee page with the one amount locked, an expiry and the recipient pinned by a hash;
+ * the person compares the fingerprint there and approves in AnomaPay or their own wallet. No wallet
+ * key is read, asked for or accepted anywhere in this package, and it makes no network call at all:
+ * an ENS name is accepted only when the person pinned it to a whole address, and a short code not at
+ * all. The one key it holds is its own pairing key (agentkey.ts, made by `gnoma-pay-mcp pair`), which
+ * signs tip request links and nothing else; without one the links go out unsigned.
  */
-import { anomapayPayUrl, coffeeLinks, COFFEE_NAME_MAX, encodeCoffeePage, FINGERPRINT_CHARS, payFingerprint, TOKEN_ID } from '../../../shared/anomapay';
+import { anomapayPayUrl, coffeeLinks, COFFEE_NAME_MAX, coffeePayloadOf, decodeCoffeePage, encodeCoffeePage, FINGERPRINT_CHARS, payFingerprint, TOKEN_ID } from '../../../shared/anomapay';
+import { AGENT_REASON_MAX, checkAgentText, encodeTipRequest, newTipRef, parseReply, recipientHash, refText, TIP_ENS_NAME, tipRequestLinks, type TipRequest, type TipSigner } from '../../../shared/agenttip';
 import { UNSAFE_TEXT } from '../../../shared/text';
 import { counts, DAY_MS, Ledger, LedgerError, newId, spent, type Entry, type Status } from './ledger';
 import { allowed, fromUnits, toUnits, type Policy } from './policy';
@@ -28,7 +32,8 @@ export const REUSE_MS = 10 * 60 * 1000;
 /** Why a tip was not prepared. Each is a decision of the person's limits, not a fault to retry around. */
 export type Refusal =
   | 'misconfigured' | 'bad_address' | 'not_allowed' | 'bad_token' | 'token_not_allowed' | 'bad_amount' | 'bad_memo'
-  | 'over_per_payment' | 'over_daily_cap' | 'ledger_corrupt' | 'ledger_busy' | 'ledger_io' | 'not_found' | 'wrong_status';
+  | 'over_per_payment' | 'over_daily_cap' | 'ledger_corrupt' | 'ledger_busy' | 'ledger_io' | 'not_found' | 'wrong_status'
+  | 'short_code' | 'bad_link' | 'bad_reason' | 'bad_reply';
 
 export class Refused extends Error {
   constructor(public code: Refusal, message: string, public details: Json = {}) {
@@ -38,7 +43,7 @@ export class Refused extends Error {
 }
 
 const schema = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
-const PAY_ADDRESS = { type: 'string', minLength: 1, maxLength: 200, description: 'The recipient\'s AnomaPay Pay Address (base58, about 184 characters), or the label of an allowlist entry that carries the whole address.' };
+const PAY_ADDRESS = { type: 'string', minLength: 1, maxLength: 1600, description: 'The recipient: their AnomaPay Pay Address (base58, about 184 characters), their Shielded Coffee tip link (/coffee#…), an ENS name the person pinned to a whole address (name.eth), or the label of an allowlist entry that carries the whole address. Short codes (/c/…) are not accepted: ask for the full tip link.' };
 const ID = { type: 'string', pattern: '^tip_[0-9a-f]{16}$', description: 'The id prepare_tip returned.' };
 
 const ASK_PERSON = 'Only the person can change this, in the MCP client\'s config for this server; no tool here can.';
@@ -61,13 +66,42 @@ const fingerprint = (address: string) => {
   return { head: fp.head, tail: fp.tail, short: `${fp.head}…${fp.tail}` };
 };
 
-/** The links a person opens for a tip: AnomaPay's payment request, and the tip page on the site and on IPFS. */
-export function linksFor(e: Pick<Entry, 'to' | 'label' | 'token' | 'amount'>): { payUrl: string; tipPage: { web: string; ipfs: string } } {
-  const name = e.label.length <= COFFEE_NAME_MAX && !UNSAFE_TEXT.test(e.label) ? e.label : 'Tip';
-  return {
+/** What a tip page calls the recipient: the allowlist label, never a name read from a link. */
+const pageName = (label: string) => (label.length <= COFFEE_NAME_MAX && !UNSAFE_TEXT.test(label) && label.trim() === label ? label : 'Tip');
+
+/**
+ * The links a person opens for a tip: AnomaPay's payment request, the plain tip page on the site and
+ * on IPFS (kept for older clients), and for a tip prepared since 0.2.0 the tip request link, which
+ * locks the amount, carries the reference and expiry, and pins the recipient by its hash. With the
+ * pairing key (`sign`), the request link carries its signature and `signed` says so.
+ */
+export function linksFor(e: Pick<Entry, 'to' | 'label' | 'token' | 'amount' | 'ref' | 'expiresAt' | 'reason' | 'ens'>, sign?: TipSigner): { payUrl: string; tipPage: { web: string; ipfs: string }; request?: { ref: string; expiresAt: string; signed: boolean; link: { web: string; ipfs: string } } } {
+  const name = pageName(e.label);
+  const links = {
     payUrl: anomapayPayUrl({ payAddress: e.to, token: e.token, amount: e.amount }),
     tipPage: coffeeLinks(encodeCoffeePage({ to: e.to, name, token: e.token, amounts: [e.amount] })),
   };
+  if (!e.ref || !e.expiresAt) return links;
+  const intent = { h: recipientHash(e.to)!, label: '', reason: e.reason ?? '', ref: e.ref, expires: Math.floor(e.expiresAt / 1000) };
+  const req: TipRequest = e.ens
+    ? { kind: 'ens', ens: e.ens, name: e.ens, token: e.token, amount: e.amount, intent }
+    : { kind: 'address', page: { to: e.to, name, token: e.token, amounts: [e.amount] }, intent };
+  return { ...links, request: { ref: refText(e.ref), expiresAt: new Date(e.expiresAt).toISOString(), signed: !!sign, link: tipRequestLinks(encodeTipRequest(req, sign)) } };
+}
+
+/**
+ * What the tip page's Pay with your wallet takes: tokens with pinned contracts and at most MAX_TIP
+ * per tip (shared/walletpay.ts PINS and MAX_TIP). Copied, not imported, so this package carries none
+ * of the wallet code; tests/pay-mcp.test.ts holds the copy to the original.
+ */
+export const WALLET_PAY = { tokens: ['bsc:usdt', 'bsc:usdc'] as readonly string[], maxTip: 25 };
+
+/** Whether the tip page's Pay with your wallet can take this tip. */
+export function walletPayFor(token: string, amount: string): { possible: boolean; why?: string } {
+  const MAX_TIP = WALLET_PAY.maxTip;
+  if (!WALLET_PAY.tokens.includes(token)) return { possible: false, why: `Pay with your wallet does not take ${token}; the person pays in AnomaPay.` };
+  if ((toUnits(amount) ?? 0n) > (toUnits(String(MAX_TIP)) ?? 0n)) return { possible: false, why: `Pay with your wallet takes at most ${MAX_TIP} tokens; the person pays in AnomaPay.` };
+  return { possible: true };
 }
 
 /** Why a prepared tip's link is not handed over again. Each is today's limits no longer covering what was prepared. */
@@ -82,7 +116,7 @@ const WITHHELD: Record<Withheld, string> = {
   expired: 'This tip was prepared more than 24 hours ago and no longer counts against the cap. Prepare a new one if the person still wants to pay.',
 };
 
-const view = (e: Entry, withLinks: boolean, withheld: Withheld | null = null): Json => ({
+const view = (e: Entry, withLinks: boolean, withheld: Withheld | null = null, sign?: TipSigner): Json => ({
   id: e.id,
   status: e.status,
   recipient: { label: e.label, fingerprint: fingerprint(e.to), address: e.to },
@@ -92,7 +126,10 @@ const view = (e: Entry, withLinks: boolean, withheld: Withheld | null = null): J
   preparedAt: new Date(e.preparedAt).toISOString(),
   ...(e.confirmedAt ? { confirmedAt: new Date(e.confirmedAt).toISOString() } : {}),
   ...(e.cancelledAt ? { cancelledAt: new Date(e.cancelledAt).toISOString() } : {}),
-  ...(withLinks && e.status === 'prepared' ? (withheld ? { linkWithheld: withheld, linkWithheldWhy: `${WITHHELD[withheld]} ${ASK_PERSON}` } : linksFor(e)) : {}),
+  ...(e.ref ? { ref: refText(e.ref) } : {}),
+  ...(e.reason ? { reason: e.reason } : {}),
+  ...(e.requestId ? { requestId: e.requestId } : {}),
+  ...(withLinks && e.status === 'prepared' ? (withheld ? { linkWithheld: withheld, linkWithheldWhy: `${WITHHELD[withheld]} ${ASK_PERSON}` } : linksFor(e, sign)) : {}),
 });
 
 /** A ledger fault as a refusal, so the agent is told plainly and does not see a stack. */
@@ -105,7 +142,7 @@ function guarded<T>(work: () => T): T {
   }
 }
 
-export function makeTools(policy: Policy, ledger: Ledger): Tool[] {
+export function makeTools(policy: Policy, ledger: Ledger, sign?: TipSigner): Tool[] {
   const perPayment = toUnits(policy.maxPerPayment)!;
   const perDay = toUnits(policy.maxPerDay)!;
 
@@ -136,15 +173,39 @@ export function makeTools(policy: Policy, ledger: Ledger): Tool[] {
     return null;
   };
 
-  /** The recipient an argument names: a Pay Address, or the label of an allowlist entry holding one. */
-  const recipient = (to: unknown): { address: string; label: string } => {
-    if (typeof to !== 'string' || !to.trim()) throw new Refused('bad_address', 'to must be a Pay Address or the label of an allowed recipient.');
-    const byLabel = policy.allow.find((e) => e.label.toLowerCase() === to.trim().toLowerCase());
+  /**
+   * The recipient an argument names, always resolved to an allowlist entry and a whole address:
+   *   a label           an allowlist entry that carries the whole address
+   *   name.eth          an allowlist entry pinning that name to a whole address (no lookup is made)
+   *   a tip link        /coffee#… or its payload: its address must be on the allowlist; the label is
+   *                     the allowlist's, never the name written in the link
+   *   a Pay Address     on the allowlist
+   * A short code (/c/…) is refused: reading it would need Gnoma's server, and this one stays offline.
+   */
+  const recipient = (to: unknown): { address: string; label: string; source: 'label' | 'ens' | 'link' | 'address'; ens?: string } => {
+    if (typeof to !== 'string' || !to.trim() || to.length > 1600) throw new Refused('bad_address', 'to must be a Pay Address, a tip link, a pinned ENS name or the label of an allowed recipient.');
+    const text = to.trim();
+    const byLabel = policy.allow.find((e) => e.label.toLowerCase() === text.toLowerCase());
     if (byLabel) {
       if (!byLabel.address) throw new Refused('bad_address', `"${byLabel.label}" is on the allowlist by fingerprint only (${byLabel.head}…${byLabel.tail}), so the whole Pay Address is needed: ask the person for it. It is accepted only if both ends match.`);
-      return { address: byLabel.address, label: byLabel.label };
+      return { address: byLabel.address, label: byLabel.label, source: 'label' };
     }
-    const address = to.trim();
+    const path = /^https?:\/\//i.test(text) ? (() => { try { return new URL(text).pathname; } catch { return text; } })() : text;
+    if (/^\/?c\/[0-9A-Za-z]{6,8}\/?$/.test(path)) throw new Refused('short_code', 'A short code (/c/…) is stored on Gnoma\'s server, and this server makes no network call. Ask the person for the creator\'s full tip link or Pay Address.');
+    const ensName = (/^(?:\/(?:zh|ko|vi))?\/coffee\/([^/?#]+)\/?$/.exec(path)?.[1] ?? text).toLowerCase();
+    if (TIP_ENS_NAME.test(ensName) && !text.includes('#')) {
+      const pinned = policy.allow.find((e) => e.ens === ensName);
+      if (!pinned?.address) throw new Refused('not_allowed', `This ENS name is not pinned on the allowlist. Names are accepted only as label=<name>.eth@<whole Pay Address>, so a change to the name cannot change who is paid. ${ASK_PERSON}`, { allowed: policy.allow.map((e) => e.label) });
+      return { address: pinned.address, label: pinned.label, source: 'ens', ens: ensName };
+    }
+    let address = text;
+    let source: 'link' | 'address' = 'address';
+    if (!payFingerprint(text) && (text.includes('#') || /^(?:ey|Ag)[A-Za-z0-9_-]{98,1498}$/.test(text))) {
+      const page = decodeCoffeePage(coffeePayloadOf(text));
+      if (!page) throw new Refused('bad_link', 'That tip link is cut short or changed: it does not decode. Ask the person to copy the whole link again.');
+      address = page.to;
+      source = 'link';
+    }
     if (!payFingerprint(address)) throw new Refused('bad_address', 'Not a Pay Address: expected base58 of 135 bytes with a valid CRC-32. A character is wrong or missing; ask the person to copy it again from AnomaPay. (A 0x address is not a Pay Address.)');
     const entry = allowed(policy, address);
     if (!entry) {
@@ -152,7 +213,7 @@ export function makeTools(policy: Policy, ledger: Ledger): Tool[] {
         ? `This recipient (${fingerprint(address).short}) is not on the allowlist. ${ASK_PERSON}`
         : `No recipient is allowed yet: the allowlist (GNOMA_PAY_ALLOW) is empty. ${ASK_PERSON}`, { fingerprint: fingerprint(address), allowed: policy.allow.map((e) => e.label) });
     }
-    return { address, label: entry.label };
+    return { address, label: entry.label, source };
   };
 
   const find = (entries: Entry[], id: unknown): Entry => {
@@ -197,27 +258,33 @@ export function makeTools(policy: Policy, ledger: Ledger): Tool[] {
     {
       name: 'check_recipient',
       title: 'Check a recipient',
-      description: 'Checks that a string is a well-formed AnomaPay Pay Address (characters, length, CRC-32), returns its fingerprint and says whether the person\'s allowlist has it. Works offline. It cannot tell who owns the address or whether AnomaPay will accept it.',
-      inputSchema: schema({ address: { type: 'string', maxLength: 200, description: 'A Pay Address (base58, about 184 characters).' } }, ['address']),
+      description: 'Checks a recipient the way prepare_tip will: a Pay Address (characters, length, CRC-32), a Shielded Coffee tip link, or an ENS name the person pinned to a whole address. Returns the fingerprint and whether the person\'s allowlist has it. Works offline. It cannot tell who owns the address or whether AnomaPay will accept it.',
+      inputSchema: schema({ address: { type: 'string', maxLength: 1600, description: 'A Pay Address (base58, about 184 characters), a tip link, or a pinned name.eth.' } }, ['address']),
       readOnly: true,
       idempotent: true,
       run: (a) => {
-        const address = typeof a.address === 'string' ? a.address.trim() : '';
-        if (!payFingerprint(address)) return { valid: false, reason: 'Not a Pay Address: expected base58 of 135 bytes with a valid CRC-32. A character is wrong or missing, or this is another kind of address.' };
-        const entry = allowed(policy, address);
-        return { valid: true, fingerprint: fingerprint(address), allowed: !!entry, ...(entry ? { label: entry.label } : { note: ASK_PERSON }), checksumOnly: 'The CRC catches typing mistakes. It proves nothing about who owns the address.' };
+        const text = typeof a.address === 'string' ? a.address.trim() : '';
+        try {
+          const r = recipient(text);
+          return { valid: true, fingerprint: fingerprint(r.address), allowed: true, label: r.label, source: r.source, ...(r.ens ? { ens: r.ens } : {}), checksumOnly: 'The CRC catches typing mistakes. It proves nothing about who owns the address.' };
+        } catch (e) {
+          if (!(e instanceof Refused)) throw e;
+          if (e.code === 'not_allowed' && e.details.fingerprint) return { valid: true, fingerprint: e.details.fingerprint, allowed: false, note: ASK_PERSON, checksumOnly: 'The CRC catches typing mistakes. It proves nothing about who owns the address.' };
+          return { valid: false, reason: e.message };
+        }
       },
     },
     {
       name: 'prepare_tip',
       title: 'Prepare a private tip',
-      description: 'Gets one private tip ready for the person to approve: checks the recipient against the allowlist and the amount against the cap per tip and the cap per 24 hours, records it in the local ledger and returns the AnomaPay link (and the Shielded Coffee page) with everything filled in. It does not pay. In a dry run it only reports what it would do. A refusal is the person\'s limit at work: tell them, do not try another way.',
+      description: 'Gets one private tip ready for the person to approve: checks the recipient against the allowlist and the amount against the cap per tip and the cap per 24 hours, records it in the local ledger and returns a tip request link (request.link: the tip page with this one amount locked, the recipient pinned and an expiry 24 hours ahead) plus the plain AnomaPay link. It does not pay. In a dry run it only reports what it would do. A refusal is the person\'s limit at work: tell them, do not try another way.',
       inputSchema: schema(
         {
           to: PAY_ADDRESS,
           amount: { type: 'string', description: 'Whole tokens as a decimal string, e.g. "5" or "2.5".' },
           token: { type: 'string', description: `Token id, <network>:<symbol> in lower case. Default: the first allowed token (${policy.tokens[0] ?? 'none'}).` },
           memo: { type: 'string', maxLength: MEMO_MAX, description: 'A note for the ledger: why this tip. Kept on this machine only; it is not sent with the payment.' },
+          reason: { type: 'string', maxLength: AGENT_REASON_MAX, description: `Why this tip, in the person's words, shown folded away on the tip page as the link's words: plain text, at most ${AGENT_REASON_MAX} characters, no links, addresses or long numbers. Anyone with the link can read it.` },
         },
         ['to', 'amount'],
       ),
@@ -234,6 +301,8 @@ export function makeTools(policy: Policy, ledger: Ledger): Tool[] {
         const amount = a.amount as string;
         const memo = a.memo === undefined || a.memo === '' ? undefined : a.memo;
         if (memo !== undefined && (typeof memo !== 'string' || memo.trim().length > MEMO_MAX || !memo.trim() || UNSAFE_TEXT.test(memo))) throw new Refused('bad_memo', `memo must be one line of plain text, at most ${MEMO_MAX} characters.`);
+        const reason = checkAgentText(a.reason, AGENT_REASON_MAX);
+        if (reason === null) throw new Refused('bad_reason', `reason must be plain text of at most ${AGENT_REASON_MAX} characters with no links, handles, addresses or runs of six or more digits. Leave it out if unsure.`);
         if (units > perPayment) throw new Refused('over_per_payment', `${amount} is over the cap of ${policy.maxPerPayment} per tip. ${ASK_PERSON}`, { maxPerPayment: policy.maxPerPayment });
 
         const check = (entries: Entry[], now: number) => {
@@ -250,7 +319,8 @@ export function makeTools(policy: Policy, ledger: Ledger): Tool[] {
             check(entries, now);
             return {
               dryRun: true,
-              wouldPrepare: { recipient: { label: to.label, fingerprint: fingerprint(to.address) }, token, amount, ...(memo ? { memo: (memo as string).trim() } : {}) },
+              wouldPrepare: { recipient: { label: to.label, source: to.source, fingerprint: fingerprint(to.address) }, token, amount, ...(memo ? { memo: (memo as string).trim() } : {}), ...(reason ? { reason } : {}) },
+              walletPay: walletPayFor(token, amount),
               today: allowance(entries, now),
               note: 'Dry run: every check passed, nothing was recorded and no link was made. To prepare tips for real the person sets GNOMA_PAY_LIVE=1 in this server\'s config and restarts it; no tool can.',
             };
@@ -260,17 +330,19 @@ export function makeTools(policy: Policy, ledger: Ledger): Tool[] {
         return guarded(() =>
           ledger.update<Json>((entries, now) => {
             // The same tip asked twice in a row (a retry, a repeated step) is one tip, not two.
-            const same = entries.find((e) => withheld(e, now) === null && e.status === 'prepared' && e.to === to.address && e.token === token && toUnits(e.amount) === units && (e.memo ?? '') === ((memo as string | undefined)?.trim() ?? '') && now - e.preparedAt < REUSE_MS && now >= e.preparedAt);
-            if (same) return { entries: null, result: { ...view(same, true, withheld(same, now)), reused: true, today: allowance(entries, now), next: `This tip was already prepared; it is the same entry, counted once. Nothing has been paid. ${COMPARE}` } };
+            const same = entries.find((e) => withheld(e, now) === null && e.status === 'prepared' && e.to === to.address && e.token === token && toUnits(e.amount) === units && (e.memo ?? '') === ((memo as string | undefined)?.trim() ?? '') && (e.reason ?? '') === reason && (e.ens ?? '') === (to.ens ?? '') && now - e.preparedAt < REUSE_MS && now >= e.preparedAt);
+            const extra = (e: Entry) => ({ recipient: { label: e.label, source: to.source, fingerprint: fingerprint(e.to), address: e.to }, walletPay: walletPayFor(e.token, e.amount) });
+            if (same) return { entries: null, result: { ...view(same, true, withheld(same, now), sign), ...extra(same), reused: true, today: allowance(entries, now), next: `This tip was already prepared; it is the same entry, counted once. Nothing has been paid. ${COMPARE}` } };
             check(entries, now);
-            const entry: Entry = { id: newId(), status: 'prepared', to: to.address, label: to.label, token, amount, ...(memo ? { memo: (memo as string).trim() } : {}), preparedAt: now };
+            const entry: Entry = { id: newId(), status: 'prepared', to: to.address, label: to.label, token, amount, ...(memo ? { memo: (memo as string).trim() } : {}), preparedAt: now, ref: newTipRef(), expiresAt: now + DAY_MS, ...(reason ? { reason } : {}), ...(to.ens ? { ens: to.ens } : {}) };
             const next = [...entries, entry];
             return {
               entries: next,
               result: {
-                ...view(entry, true),
+                ...view(entry, true, null, sign),
+                ...extra(entry),
                 today: allowance(next, now),
-                next: `Nothing has been paid. Give the person payUrl (or tipPage) to open: AnomaPay shows the recipient, token and amount, and they approve with their own wallet. ${COMPARE} When they say it is done, call confirm_tip; if they decide not to pay, call cancel_tip.`,
+                next: `Nothing has been paid. Give the person request.link.web to open (request.link.ipfs is the same page on the IPFS copy; payUrl opens AnomaPay directly): the page shows the recipient's fingerprint and this one amount, and they approve in AnomaPay or their own wallet. ${COMPARE} After a wallet payment the page shows a line "Done: <reference> <request id>"; when the person pastes it or says it is done, call confirm_tip (with reply when they pasted one). If they decide not to pay, call cancel_tip.`,
               },
             };
           }),
@@ -291,23 +363,26 @@ export function makeTools(policy: Policy, ledger: Ledger): Tool[] {
           const status = a.status === 'prepared' || a.status === 'confirmed' || a.status === 'cancelled' ? (a.status as Status) : undefined;
           const limit = typeof a.limit === 'number' && Number.isFinite(a.limit) ? Math.min(100, Math.max(1, Math.floor(a.limit))) : 20;
           const match = entries.filter((e) => !status || e.status === status).reverse();
-          return { tips: match.slice(0, limit).map((e) => ({ ...view(e, true, withheld(e, now)), countsToday: counts(e, now) })), total: match.length, today: allowance(entries, now) };
+          return { tips: match.slice(0, limit).map((e) => ({ ...view(e, true, withheld(e, now), sign), countsToday: counts(e, now) })), total: match.length, today: allowance(entries, now) };
         }),
     },
     {
       name: 'confirm_tip',
       title: 'Record that the person paid',
-      description: 'Marks a prepared tip as confirmed. Call it only after the person tells you they approved the payment in AnomaPay: a shielded payment cannot be seen from outside, so this server takes their word and cannot check it. A confirmed tip keeps counting against the cap for 24 hours from now.',
-      inputSchema: schema({ id: ID }, ['id']),
+      description: 'Marks a prepared tip as confirmed. Call it only after the person tells you they approved the payment, or pastes the tip page\'s line "Done: <reference> <request id>" (pass it as reply: its reference must be this tip\'s). A shielded payment cannot be seen from outside, so this server takes their word and checks only the line\'s format. A confirmed tip keeps counting against the cap for 24 hours from now.',
+      inputSchema: schema({ id: ID, reply: { type: 'string', maxLength: 200, description: 'The line the tip page showed after a wallet payment, as the person pasted it: "Done: K7Q2-9MZD <request id>".' } }, ['id']),
       readOnly: false,
       idempotent: true,
       run: (a) =>
         guarded(() =>
           ledger.update<Json>((entries, now) => {
             const e = find(entries, a.id);
+            const reply = a.reply === undefined || a.reply === '' ? null : parseReply(a.reply);
+            if (a.reply !== undefined && a.reply !== '' && !reply) throw new Refused('bad_reply', 'reply must be the line the tip page showed, "Done: <reference> <request id>", as the person pasted it.');
+            if (reply && reply.ref !== e.ref) throw new Refused('bad_reply', e.ref ? `That line is for another request: this tip's reference is ${refText(e.ref)}. Ask the person which tip they paid.` : 'This tip was prepared without a request reference, so no reply line can match it. Confirm without reply if the person says they paid.');
             if (e.status === 'confirmed') return { entries: null, result: { ...view(e, false), already: true } };
             if (e.status !== 'prepared') throw new Refused('wrong_status', `This tip was ${e.status}; it cannot be confirmed. Prepare a new one if the person wants to pay.`);
-            const done: Entry = { ...e, status: 'confirmed', confirmedAt: now };
+            const done: Entry = { ...e, status: 'confirmed', confirmedAt: now, ...(reply?.requestId ? { requestId: reply.requestId } : {}) };
             const next = entries.map((x) => (x.id === e.id ? done : x));
             return { entries: next, result: { ...view(done, false), today: allowance(next, now), note: 'Recorded on the person\'s word. This server did not and cannot verify the payment.' } };
           }),

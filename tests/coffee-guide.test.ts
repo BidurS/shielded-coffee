@@ -10,9 +10,11 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { TOOLS } from '../integrations/hosted-mcp/anomapay-tools';
 import { COFFEE_NAME_MAX, COFFEE_NOTE_MAX, COFFEE_WEB_ORIGIN, decodeCoffeePage, encodeCoffeePage, encodeCoffeePageCompact, FALLBACK_TOKENS, FINGERPRINT_CHARS, payFingerprint } from '../shared/anomapay';
+import { AGENT_LABEL_MAX, AGENT_REASON_MAX, decodeTipRequest, LINK_WORDS, parseReply, recipientHash, TIP_REQUEST_TTL_MAX } from '../shared/agenttip';
 import { MAX_TIP, PERMIT_SECONDS, pinsFor } from '../shared/walletpay';
 import { TIP_BOT, TIP_LIMITS } from '../shared/tips';
 import { COFFEE_LAYOUTS, MAX_FRAME_HEIGHT, MIN_FRAME_HEIGHT, RESIZE_MESSAGE, coffeeIframeSnippet, resizeHostScript } from '../src/lib/widgets';
+import { DEFAULTS as PAY_MCP_DEFAULTS } from '../integrations/pay-mcp/src/policy';
 
 const ROOT = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -26,7 +28,7 @@ const EXAMPLE = { to: GNOMA_PAY_ADDRESS, name: 'Gnoma Explorer', token: 'bsc:usd
 describe('the Shielded Coffee integration guide', () => {
   it('is plain markdown with a title and the sections an agent needs', () => {
     expect(GUIDE.startsWith('# Shielded Coffee: integration guide for AI agents and developers\n\n> ')).toBe(true);
-    for (const h of ['## 1. What it is', '## 2. The tip link', '## 5. Embeds', '## 6. Hosted MCP tools', '## 7. Limits', '## 8. Pay with your wallet', '## 9. The sign-in caveat', '## 10. Safety rules', '## 11. Public vs private', '## 12. Integration checklist']) {
+    for (const h of ['## 1. What it is', '## 2. The tip link', '#### Tip request links (payload version 3)', '## 5. Embeds', '## 6. Hosted MCP tools', '## 7. Limits', '## 8. Pay with your wallet', '## 9. The sign-in caveat', '## 10. Safety rules', '## 11. Public vs private', '## 12. Integration checklist', '## 13. Local agent server (gnoma-pay-mcp)']) {
       expect(GUIDE, h).toContain(h);
     }
   });
@@ -46,8 +48,14 @@ describe('the Shielded Coffee integration guide', () => {
         expect(['/', '/coffee', '/labs/coffee', '/embed/coffee', '/mcp', '/coffee/llms.txt', '/llms.txt', '/api/v2/keys', '/coffee/', '/c/', '/api/v2/coffee/ens/', '/api/v2/coffee/short'], u).toContain(path);
       }
     }
-    // The local MCP package is not published to a registry: nothing an agent reads may point to it yet.
-    expect(GUIDE).not.toContain('pay-mcp');
+    // The local MCP package is not published: only section 13 names it says so, and points to no
+    // way to get it (no npm, npx, repository or install command) until it is (as tests/hosted-mcp.test.ts).
+    const at13 = GUIDE.indexOf('## 13. Local agent server (gnoma-pay-mcp)');
+    expect(at13).toBeGreaterThan(0);
+    expect(GUIDE.slice(0, at13)).not.toContain('pay-mcp');
+    const s13 = GUIDE.slice(at13);
+    expect(s13).toContain('It is not published yet');
+    expect(s13).not.toMatch(/npm |npx |github|git clone|\/dist\//i);
   });
 
   it("gives a worked example that the site's own decoder reads back exactly", () => {
@@ -103,17 +111,65 @@ describe('the Shielded Coffee integration guide', () => {
     expect(decodeCoffeePage(run(unicode).stdout)).toEqual(unicode);
   });
 
-  it("names the hosted server's payment tools, and no tool it does not have", () => {
+  const REQUEST = { to: GNOMA_PAY_ADDRESS, name: 'Gnoma Explorer', token: 'bsc:usdt', amount: '3', label: 'Helper', reason: 'Thanks for keeping Anoma data open', ref: 'K7Q29MZD', expires: 1798761600 };
+  it('documents tip request links (version 3) with an example the decoder reads back exactly', () => {
+    const [payload] = blocks('payload-request');
+    const req = decodeTipRequest(payload)!;
+    expect(req).toEqual({ kind: 'address', page: { to: GNOMA_PAY_ADDRESS, name: REQUEST.name, token: REQUEST.token, amounts: [REQUEST.amount] }, intent: { h: recipientHash(GNOMA_PAY_ADDRESS), label: REQUEST.label, reason: REQUEST.reason, ref: REQUEST.ref, expires: REQUEST.expires } });
+    expect(GUIDE).toContain(`Its \`h\` is \`${recipientHash(GNOMA_PAY_ADDRESS)}\``);
+    expect(GUIDE).toContain(`at most ${AGENT_LABEL_MAX} characters, may be empty`);
+    expect(GUIDE).toContain(`at most ${AGENT_REASON_MAX} characters, may be empty`);
+    expect(GUIDE).toContain(`from 300 to ${TIP_REQUEST_TTL_MAX}`);
+    expect(GUIDE).toContain('This link says an AI agent made it. Anyone can make such a link.');
+    for (const w of ['dot com', 'slash', 'www']) expect(LINK_WORDS).toContain(w);
+    // The safety rules an agent must follow with them.
+    expect(GUIDE).toContain('8. A tip request link is a request, not an authority.');
+    expect(GUIDE).toContain('9. On HTTP 451 stop');
+    expect(GUIDE).not.toContain('There is no API to start a wallet payment from outside');
+    expect(GUIDE).toContain('verified: false');
+  });
+
+  it('ships a JavaScript encoder for tip requests that gives the same payload', async () => {
+    const [code] = blocks('js-request');
+    const encode = new Function(`${code}\nreturn tipRequestPayload;`)() as (r: typeof REQUEST & { note?: string }) => Promise<string>;
+    expect(await encode(REQUEST)).toBe(blocks('payload-request')[0]);
+    const unicode = { ...REQUEST, name: '小咖啡 · Cà phê', reason: '谢谢', label: '', ref: 'ZZZZ-0000', note: 'ü'.repeat(70) };
+    expect(decodeTipRequest(await encode(unicode))).toMatchObject({ page: { name: unicode.name, note: unicode.note }, intent: { reason: '谢谢', label: '', ref: 'ZZZZ0000' } });
+  });
+
+  it.skipIf(spawnSync('python3', ['--version']).status !== 0)('ships a Python encoder for tip requests that gives the same payload', () => {
+    const [code] = blocks('python-request');
+    const script = `${code}\nimport sys, json\na = json.loads(sys.stdin.read())\nprint(tip_request_payload(a["to"], a["name"], a["token"], a["amount"], a["ref"], a["expires"], label=a["label"], reason=a["reason"]), end="")`;
+    const out = spawnSync('python3', ['-I', '-c', script], { input: JSON.stringify(REQUEST), encoding: 'utf8' });
+    expect(out.stderr).toBe('');
+    expect(out.stdout).toBe(blocks('payload-request')[0]);
+  });
+
+  it("names the MCP server's own payment tools, and no tool it does not have", () => {
     const names = TOOLS.map((t) => t.name);
-    expect(names).toEqual(['anomapay_verify_pay_address', 'anomapay_pay_request', 'anomapay_supported']);
-    for (const n of names) expect(GUIDE).toContain(n);
+    const pay = names.filter((n) => n.startsWith('anomapay_'));
+    expect(pay).toEqual(['anomapay_verify_pay_address', 'anomapay_pay_request', 'anomapay_tip_request', 'anomapay_supported']);
+    for (const n of pay) expect(GUIDE).toContain(n);
     for (const n of new Set(GUIDE.match(/\banomapay_[a-z_]+/g))) expect(names, n).toContain(n);
     // The example call's arguments are accepted by the tool and give the fingerprint the guide shows.
     const call = JSON.parse(/-d '(\{.*\})'/.exec(blocks('bash')[0])![1]) as { params: { name: string; arguments: Record<string, unknown> } };
     const tool = TOOLS.find((t) => t.name === call.params.name)!;
-    const answer = tool.local(call.params.arguments) as { recipient: { fingerprint: { short: string } }; note: string };
+    const answer = tool.local!(call.params.arguments) as { recipient: { fingerprint: { short: string } }; note: string };
     expect(GUIDE).toContain(answer.recipient.fingerprint.short);
     expect(answer.note.startsWith('Nothing has been paid.')).toBe(true);
+  });
+
+  it('section 13 describes the local agent server as it is: prepare only, its caps, ledger, prune, reply line and privacy', () => {
+    const s13 = GUIDE.slice(GUIDE.indexOf('## 13. Local agent server (gnoma-pay-mcp)'));
+    expect(s13).toMatch(/Prepare only/);
+    expect(s13).toMatch(/cannot sign or send a payment/);
+    expect(s13).toContain(`at most ${PAY_MCP_DEFAULTS.maxPerPayment} whole tokens per tip and ${PAY_MCP_DEFAULTS.maxPerDay} in any 24 hours`);
+    expect(s13).toContain('`prune --before <date>`');
+    expect(parseReply('Done: K7Q2-9MZD abcd1234')).toEqual({ ref: 'K7Q29MZD', requestId: 'abcd1234' });
+    expect(s13).toContain('`Done: <reference> <request id>`');
+    expect(s13).toMatch(/transcript sends the recipient and amount to the model's provider/);
+    // Nothing of a mode that pays by itself.
+    expect(GUIDE).not.toMatch(/mode 2|auto-?pay|\bpays? (by )?itself|without (a person|approval)|execute mode/i);
   });
 
   it("states the code's own numbers", () => {

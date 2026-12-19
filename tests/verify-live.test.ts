@@ -139,12 +139,12 @@ describe('verify-live: what a page runs', () => {
 describe('verify-live: the policy each page is served with', () => {
   const SITE = "default-src 'self'; script-src 'self' 'sha256-AAAA' https://static.cloudflareinsights.com; connect-src 'self'";
   const STRICT = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-AAAA'; connect-src 'self' https://pay.v2.prod.heliax.app";
-  const HEADERS = `# comment\n/*\n  X-Frame-Options: SAMEORIGIN\n  Content-Security-Policy: ${SITE}\n\n/embed/*\n  ! X-Frame-Options\n\n/coffee\n  Content-Security-Policy: ${STRICT}\n\n/*/coffee\n  Content-Security-Policy: ${STRICT}\n`;
+  const HEADERS = `# comment\n/*\n  X-Frame-Options: SAMEORIGIN\n  Content-Security-Policy: ${SITE}\n\n/embed/*\n  ! X-Frame-Options\n\n/coffee\n  Content-Security-Policy: ${STRICT}\n\n/*/coffee\n  Content-Security-Policy: ${STRICT}\n\n/coffee/pair\n  Content-Security-Policy: ${STRICT}\n\n/*/coffee/pair\n  Content-Security-Policy: ${STRICT}\n`;
   const rules = headerRules(HEADERS);
   const PINNED = "default-src 'self'; script-src https://exploreanoma.com/assets/ 'wasm-unsafe-eval' 'sha256-AAAA'; connect-src 'self' https://pay.v2.prod.heliax.app";
 
   it('covers every payment page in every language, and only those', () => {
-    expect(PAYMENT_PAGES).toHaveLength(12);
+    expect(PAYMENT_PAGES).toHaveLength(16);
     for (const p of PAYMENT_PAGES) expect(PAYMENT_PAGE.test(p), p).toBe(true);
     for (const p of ['/', '/labs', '/coffee/x', '/learn/coffee', '/zh/txs']) expect(PAYMENT_PAGE.test(p), p).toBe(false);
   });
@@ -152,7 +152,7 @@ describe('verify-live: the policy each page is served with', () => {
   it("expects the site-wide policy everywhere, and the payment policy pinned to the site's /assets/ on payment pages", () => {
     expect(expectedPolicies(rules, '/', ORIGIN)).toEqual([SITE]);
     for (const p of PAYMENT_PAGES) {
-      // 'wasm-unsafe-eval' on the tip page only: the builder and the framed button never run the wallet panel.
+      // 'wasm-unsafe-eval' on the tip page only: the builder, the framed button and the pair page never run the wallet panel.
       const tip = /^(?:\/[a-z]{2})?\/coffee$/.test(p);
       expect(expectedPolicies(rules, p, ORIGIN), p).toEqual([tip ? PINNED : PINNED.replace(" 'wasm-unsafe-eval'", '')]);
     }

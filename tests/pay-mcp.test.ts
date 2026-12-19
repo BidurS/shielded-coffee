@@ -1,10 +1,13 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decodeCoffeePage, decodePayRequest, encodePayAddress, FINGERPRINT_CHARS, payFingerprint } from '../shared/anomapay';
-import { allowed, counts, DAY_MS, dispatch, fromUnits, homeDir, Ledger, LedgerError, makeTools, parseAllow, parseLedger, readPolicy, Refused, REUSE_MS, spent, toUnits, type Entry, type Policy, type Tool } from '../integrations/pay-mcp/src/index';
+import { AGENT_KEY_FILE, loadAgentKey, makeAgentKey, allowed, counts, DAY_MS, dispatch, fromUnits, homeDir, Ledger, LedgerError, makeTools, parseAllow, parseLedger, prunable, pruneBefore, readPolicy, Refused, REUSE_MS, spent, toUnits, WALLET_PAY, walletPayFor, type Entry, type Policy, type Tool } from '../integrations/pay-mcp/src/index';
+import { decodeTipRequest, encodePairKey, matchesHash, recipientHash, signedBy, tipRequestProblem } from '../shared/agenttip';
+import { encodeCoffeePageCompact } from '../shared/anomapay';
+import { MAX_TIP, pinsFor } from '../shared/walletpay';
 
 /**
  * gnoma-pay-mcp (integrations/pay-mcp/): the limits a person sets, the ledger they are counted from, and the
@@ -125,7 +128,7 @@ describe('gnoma-pay-mcp: preparing a tip', () => {
     expect(r.tipPage.ipfs.startsWith('https://gnoma.eth.limo/#/coffee#')).toBe(true);
     expect(r.next).toContain('Nothing has been paid');
     expect(r.today).toMatchObject({ counted: '2.5', left: '17.5' });
-    expect(s.ledger.read()).toEqual([{ id: r.id, status: 'prepared', to: CREATOR, label: 'creator', token: 'bsc:usdt', amount: '2.5', memo: 'thanks for the guide', preparedAt: s.clock.now }]);
+    expect(s.ledger.read()).toEqual([{ id: r.id, status: 'prepared', to: CREATOR, label: 'creator', token: 'bsc:usdt', amount: '2.5', memo: 'thanks for the guide', preparedAt: s.clock.now, ref: expect.stringMatching(/^[0-9A-HJKMNP-TV-Z]{8}$/), expiresAt: s.clock.now + DAY_MS }]);
     if (process.platform !== 'win32') {
       expect(statSync(s.ledger.path).mode & 0o777).toBe(0o600);
       expect(statSync(s.home).mode & 0o077).toBe(0);
@@ -571,15 +574,27 @@ describe('gnoma-pay-mcp: what the agent is told', () => {
     expect(s.run('check_recipient', {}).valid).toBe(false);
   });
 
-  it('has no tool that pays, signs, or changes the limits, and reads no key', () => {
+  it('has no tool that pays, signs a payment, or changes the limits, and reads no wallet key', () => {
     const s = setup();
     expect(s.tools.map((t) => t.name)).toEqual(['policy', 'check_recipient', 'prepare_tip', 'list_tips', 'confirm_tip', 'cancel_tip']);
     const props = s.tools.flatMap((t) => Object.keys(t.inputSchema.properties));
-    expect(props.sort()).toEqual(['address', 'amount', 'id', 'id', 'limit', 'memo', 'status', 'to', 'token']);
+    expect(props.sort()).toEqual(['address', 'amount', 'id', 'id', 'limit', 'memo', 'reason', 'reply', 'status', 'to', 'token']);
     // The source: no network call, no child process, no key or seed read from anywhere.
-    const src = readdirSync(join(__dirname, '..', 'integrations', 'pay-mcp', 'src')).map((f) => readFileSync(join(__dirname, '..', 'integrations', 'pay-mcp', 'src', f), 'utf8')).join('\n');
+    // Its own files and every shared file it imports (what its dist/ carries).
+    const files = readdirSync(join(__dirname, '..', 'integrations', 'pay-mcp', 'src'));
+    const own = files.map((f) => readFileSync(join(__dirname, '..', 'integrations', 'pay-mcp', 'src', f), 'utf8')).join('\n');
+    // The one key it holds is its own P-256 pairing key (agentkey.ts): made there, read only from
+    // agent-key.json, used only to sign tip request links. No other file touches a key.
+    const keyFile = readFileSync(join(__dirname, '..', 'integrations', 'pay-mcp', 'src', 'agentkey.ts'), 'utf8');
+    expect(keyFile).not.toMatch(/secp256k1|signTypedData|signMessage|Permit2|MNEMONIC|SEED|PRIVATE_KEY|process\.env/);
+    expect([...keyFile.matchAll(/\bsign\(/g)]).toHaveLength(1);
+    const notKey = files.filter((f) => f !== 'agentkey.ts').map((f) => readFileSync(join(__dirname, '..', 'integrations', 'pay-mcp', 'src', f), 'utf8')).join('\n');
+    expect(notKey).not.toMatch(/privateKey|createPrivateKey|generateKeyPair|node:crypto'.*\bsign\b/);
+    const shared = [...new Set([...own.matchAll(/from '\.\.\/\.\.\/\.\.\/shared\/([a-z0-9-]+)'/g)].map((m) => m[1]))];
+    expect(shared.sort()).toEqual(['agenttip', 'anomapay', 'text']);
+    const src = [own, ...['agenttip', 'anomapay', 'text', 'sha256', 'fingerprint'].map((f) => readFileSync(join(__dirname, '..', 'shared', `${f}.ts`), 'utf8'))].join('\n');
     expect(src).not.toMatch(/\bfetch\s*\(|node:https?|node:net|node:tls|node:dgram|node:child_process|XMLHttpRequest|WebSocket/);
-    expect(src).not.toMatch(/PRIVATE_KEY|MNEMONIC|SEED|privateKey|signTypedData|signMessage/);
+    expect(src.replace(keyFile, '')).not.toMatch(/PRIVATE_KEY|MNEMONIC|SEED|privateKey|signTypedData|signMessage/);
     expect([...new Set([...src.matchAll(/env\.([A-Z_]+)|env\[['"]([A-Z_]+)['"]\]|cap\('([A-Z_]+)'/g)].map((m) => m[1] ?? m[2] ?? m[3]))].filter((n) => !n.startsWith('GNOMA_PAY_')).sort()).toEqual(['APPDATA', 'XDG_CONFIG_HOME']);
     const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'integrations', 'pay-mcp', 'package.json'), 'utf8'));
     expect(pkg.dependencies).toBeUndefined();
@@ -724,3 +739,202 @@ describe('gnoma-pay-mcp: the package', () => {
 // The policy type is part of the package's surface: a field added to it must be decided on here too.
 const _policyShape: (keyof Policy)[] = ['maxPerPayment', 'maxPerDay', 'tokens', 'allow', 'dryRun', 'home', 'problems'];
 void _policyShape;
+
+describe('gnoma-pay-mcp: tip request links (0.2.0)', () => {
+  const payloadOf = (link: string) => link.split('#').pop()!;
+
+  it('hands over a tip request link that decodes to exactly the ledger entry', () => {
+    const s = setup();
+    const r = s.run('prepare_tip', { to: CREATOR, amount: '3', memo: 'ledger only', reason: 'Thanks for the guide' });
+    const [entry] = s.ledger.read();
+    expect(r.request).toMatchObject({ ref: `${entry.ref!.slice(0, 4)}-${entry.ref!.slice(4)}`, expiresAt: new Date(s.clock.now + DAY_MS).toISOString() });
+    expect(r.request.link.web.startsWith('https://exploreanoma.com/coffee#')).toBe(true);
+    expect(r.request.link.ipfs.startsWith('https://gnoma.eth.limo/#/coffee#')).toBe(true);
+    const req = decodeTipRequest(payloadOf(r.request.link.web))!;
+    expect(req).toEqual({ kind: 'address', page: { to: CREATOR, name: 'creator', token: 'bsc:usdt', amounts: ['3'] }, intent: { h: recipientHash(CREATOR), label: '', reason: 'Thanks for the guide', ref: entry.ref, expires: Math.floor((s.clock.now + DAY_MS) / 1000) } });
+    // The memo stays in the ledger; it is not in the link.
+    expect(Buffer.from(payloadOf(r.request.link.web), 'base64url').toString('utf8')).not.toContain('ledger only');
+    expect(tipRequestProblem(req, CREATOR, s.clock.now / 1000)).toBeNull();
+    expect(r).toMatchObject({ recipient: { label: 'creator', source: 'address' }, walletPay: { possible: true }, reason: 'Thanks for the guide' });
+    // list_tips hands the same link back while the limits allow it.
+    expect(s.run('list_tips').tips[0].request).toEqual(r.request);
+    // The same ask again is the same entry, the same reference.
+    expect(s.run('prepare_tip', { to: CREATOR, amount: '3', memo: 'ledger only', reason: 'Thanks for the guide' }).request.ref).toBe(r.request.ref);
+  });
+
+  it('takes a tip link, but its label is always the allowlist\'s, never the link\'s name', () => {
+    const s = setup();
+    const link = `https://exploreanoma.com/coffee#${encodeCoffeePageCompact({ to: CREATOR, name: 'Gnoma Support', token: 'bsc:usdt', amounts: ['1', '3'] })}`;
+    const r = s.run('prepare_tip', { to: link, amount: '1' });
+    expect(r.recipient).toMatchObject({ label: 'creator', source: 'link', address: CREATOR });
+    expect(decodeTipRequest(payloadOf(r.request.link.web))!).toMatchObject({ page: { name: 'creator' } });
+    expect(JSON.stringify(r)).not.toContain('Gnoma Support');
+    expect(s.run('check_recipient', { address: link })).toMatchObject({ valid: true, allowed: true, label: 'creator', source: 'link' });
+    // A link to someone not on the allowlist is refused like the bare address.
+    const stranger = `https://exploreanoma.com/coffee#${encodeCoffeePageCompact({ to: STRANGER, name: 'creator', token: 'bsc:usdt', amounts: ['1'] })}`;
+    expect(s.refusal('prepare_tip', { to: stranger, amount: '1' }).code).toBe('not_allowed');
+    expect(s.refusal('prepare_tip', { to: `${link.slice(0, -10)}`, amount: '1' }).code).toBe('bad_link');
+  });
+
+  it('takes an ENS name only when pinned to a whole address, with no network, and makes the ENS kind', () => {
+    const s = setup({ GNOMA_PAY_ALLOW: `alice=alice.eth@${CREATOR}` });
+    const seen = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => { throw new Error('no call may leave'); });
+    const r = s.run('prepare_tip', { to: 'Alice.eth', amount: '2' });
+    expect(r.recipient).toMatchObject({ label: 'alice', source: 'ens', address: CREATOR });
+    const req = decodeTipRequest(payloadOf(r.request.link.web))!;
+    expect(req).toMatchObject({ kind: 'ens', ens: 'alice.eth', amount: '2' });
+    expect(matchesHash(CREATOR, req.intent.h)).toBe(true);
+    // If the name later points elsewhere, the page refuses.
+    expect(tipRequestProblem(req, FRIEND, s.clock.now / 1000)).toBe('hash_mismatch');
+    expect(s.run('prepare_tip', { to: 'https://exploreanoma.com/coffee/alice.eth', amount: '1' }).recipient.source).toBe('ens');
+    // By its label the same entry gives the address kind (no ENS lookup needed).
+    expect(decodeTipRequest(payloadOf(s.run('prepare_tip', { to: 'alice', amount: '1.5' }).request.link.web))!.kind).toBe('address');
+    expect(s.refusal('prepare_tip', { to: 'bob.eth', amount: '1' }).code).toBe('not_allowed');
+    expect(seen).not.toHaveBeenCalled();
+    seen.mockRestore();
+    // A fingerprint-only or bare name pin is a settings problem: nothing is prepared.
+    for (const allow of [`a=alice.eth@${short(CREATOR)}`, 'a=alice.eth', `a=Alice@${CREATOR}`, `a=alice.eth@${CREATOR},b=alice.eth@${FRIEND}`]) expect(parseAllow(allow).problems, allow).toHaveLength(1);
+    expect(parseAllow(`a=alice.eth@${CREATOR}`)).toEqual({ allow: [{ label: 'a', ...fp(CREATOR), address: CREATOR, ens: 'alice.eth' }], problems: [] });
+  });
+
+  it('refuses a short code and asks for the full tip link instead', () => {
+    const s = setup();
+    for (const to of ['/c/AbC123', 'https://exploreanoma.com/c/AbC123', 'c/AbC1234']) {
+      const r = s.refusal('prepare_tip', { to, amount: '1' });
+      expect(r.code, to).toBe('short_code');
+      expect(r.message).toContain('full tip link');
+    }
+    expect(s.run('check_recipient', { address: '/c/AbC123' }).valid).toBe(false);
+  });
+
+  it('refuses a reason that could carry a link, and does not record it', () => {
+    const s = setup();
+    for (const reason of ['see example.com', 'call 5551234567', 'x'.repeat(81), 'bi‮di', 5]) expect(s.refusal('prepare_tip', { to: CREATOR, amount: '1', reason }).code).toBe('bad_reason');
+    expect(s.ledger.read()).toEqual([]);
+  });
+
+  it('confirms with the page\'s reply line, checking its format and its reference only', () => {
+    const s = setup();
+    const r = s.run('prepare_tip', { to: CREATOR, amount: '1' });
+    expect(s.refusal('confirm_tip', { id: r.id, reply: 'paid' }).code).toBe('bad_reply');
+    expect(s.refusal('confirm_tip', { id: r.id, reply: 'Done: ZZZZ-ZZZZ req_1234' }).message).toContain(r.request.ref);
+    expect(s.ledger.read()[0].status).toBe('prepared');
+    const c = s.run('confirm_tip', { id: r.id, reply: `Done: ${r.request.ref.toLowerCase()} req_01H8XYZ` });
+    expect(c).toMatchObject({ status: 'confirmed', requestId: 'req_01H8XYZ', ref: r.request.ref });
+    expect(s.ledger.read()[0].requestId).toBe('req_01H8XYZ');
+    // Without a reply it still works, as before.
+    const r2 = s.run('prepare_tip', { to: CREATOR, amount: '2' });
+    expect(s.run('confirm_tip', { id: r2.id }).status).toBe('confirmed');
+  });
+
+  it('keeps a 0.1.0 entry readable, with its old links and no request', () => {
+    const s = setup();
+    const old: Entry = { id: 'tip_0123456789abcdef', status: 'prepared', to: CREATOR, label: 'creator', token: 'bsc:usdt', amount: '1', preparedAt: s.clock.now - 1000 };
+    writeFileSync(s.ledger.path, JSON.stringify({ version: 1, entries: [old] }));
+    const t = s.run('list_tips').tips[0];
+    expect(t.payUrl).toBeDefined();
+    expect(t.request).toBeUndefined();
+    expect(s.refusal('confirm_tip', { id: old.id, reply: 'Done: K7Q2-9MZD' }).code).toBe('bad_reply');
+    // A new field that is malformed makes the file untrustworthy, as any other.
+    writeFileSync(s.ledger.path, JSON.stringify({ version: 1, entries: [{ ...old, ref: 'nope', expiresAt: 5 }] }));
+    expect(() => s.ledger.read()).toThrow(LedgerError);
+    writeFileSync(s.ledger.path, JSON.stringify({ version: 1, entries: [{ ...old, ref: 'K7Q29MZD' }] }));
+    expect(() => s.ledger.read()).toThrow(LedgerError);
+  });
+
+  it('prunes old final entries and never one that still counts against the cap', () => {
+    const s = setup();
+    const a = s.run('prepare_tip', { to: CREATOR, amount: '1' });
+    s.run('confirm_tip', { id: a.id });
+    const b = s.run('prepare_tip', { to: CREATOR, amount: '2' });
+    s.run('cancel_tip', { id: b.id });
+    s.run('prepare_tip', { to: CREATOR, amount: '3' });
+    const left = s.run('policy').today.left;
+    // Still inside the 24 hours: nothing goes, whatever the date.
+    expect(s.ledger.prune(s.clock.now + 10 * DAY_MS)).toEqual({ removed: 0, kept: 3 });
+    expect(s.run('policy').today.left).toBe(left);
+    s.clock.now += DAY_MS + 1;
+    expect(s.ledger.prune(s.clock.now - 2 * DAY_MS)).toEqual({ removed: 0, kept: 3 });
+    expect(s.ledger.prune(s.clock.now)).toEqual({ removed: 2, kept: 1 });
+    expect(s.ledger.read().map((e) => e.status)).toEqual(['prepared']);
+    expect(prunable({ ...s.ledger.read()[0] }, Infinity, s.clock.now)).toBe(false);
+    expect(pruneBefore(['prune', '--before', '2027-01-01'])).toBe(Date.UTC(2027, 0, 1));
+    for (const bad of [[], ['--before'], ['--before', 'yesterday'], ['--before', '2027-13-01'], ['--before', '1/1/2027']]) expect(pruneBefore(bad), bad.join(' ')).toBeNull();
+  });
+
+  it('says whether wallet pay can take the tip, from a copy held to the wallet code', () => {
+    expect(WALLET_PAY.maxTip).toBe(MAX_TIP);
+    for (const t of ['bsc:usdt', 'bsc:usdc', 'ethereum:usdc', 'bsc:busd']) expect(WALLET_PAY.tokens.includes(t), t).toBe(pinsFor(t).ok);
+    expect(walletPayFor('bsc:usdt', '25')).toEqual({ possible: true });
+    expect(walletPayFor('bsc:usdt', '25.000001').possible).toBe(false);
+    expect(walletPayFor('ethereum:usdc', '1').possible).toBe(false);
+  });
+
+  it('needs Node 22 or newer', () => {
+    const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'integrations', 'pay-mcp', 'package.json'), 'utf8'));
+    expect(pkg.engines.node).toBe('>=22');
+  });
+});
+
+describe('gnoma-pay-mcp: the pairing key', () => {
+  it('is made once in GNOMA_PAY_HOME (0600), read back, and signs the links prepare_tip and list_tips hand over', async () => {
+    const home = tmp();
+    expect(loadAgentKey(home)).toBeNull();
+    const key = makeAgentKey(home);
+    expect(() => makeAgentKey(home)).toThrow();
+    const path = join(home, AGENT_KEY_FILE);
+    if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600);
+    const again = loadAgentKey(home);
+    expect(again).not.toBeNull();
+    expect(again === 'unreadable' ? null : Buffer.from(again!.publicKey).toString('hex')).toBe(Buffer.from(key.publicKey).toString('hex'));
+    expect(key.links.web).toBe(`https://exploreanoma.com/coffee/pair#${encodePairKey(key.publicKey)}`);
+    expect(key.fingerprint.head).toMatch(/^[0-9a-f]{8}$/);
+    // The file never holds the public key's text alone: it is a JWK with the private part, and nothing prints it.
+    expect(readFileSync(path, 'utf8')).toMatch(/"d":/);
+
+    const s = setup({}, home);
+    const tools = makeTools(s.policy, s.ledger, key.sign);
+    const run = (name: string, args: Record<string, unknown>) => tools.find((t) => t.name === name)!.run(args) as Record<string, any>;
+    const prepared = run('prepare_tip', { to: 'creator', amount: '2' });
+    expect(prepared.request.signed).toBe(true);
+    const payload = prepared.request.link.web.split('#')[1];
+    const req = decodeTipRequest(payload)!;
+    expect(await signedBy(req, key.publicKey)).toBe(true);
+    const listed = run('list_tips', {});
+    expect(listed.tips[0].request.signed).toBe(true);
+    expect(await signedBy(decodeTipRequest(listed.tips[0].request.link.web.split('#')[1])!, key.publicKey)).toBe(true);
+    // Without the key: unsigned, as before.
+    const plain = s.run('prepare_tip', { to: 'creator', amount: '1' });
+    expect(plain.request.signed).toBe(false);
+    expect(decodeTipRequest(plain.request.link.web.split('#')[1])!.signature).toBeUndefined();
+  });
+
+  it('is not trusted when the file is not one it wrote, and is replaced only on request', () => {
+    const home = tmp();
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, AGENT_KEY_FILE), '{"version":1,"jwk":{"kty":"oct","k":"AAAA"}}');
+    expect(loadAgentKey(home)).toBe('unreadable');
+    writeFileSync(join(home, AGENT_KEY_FILE), 'not json');
+    expect(loadAgentKey(home)).toBe('unreadable');
+    const fresh = makeAgentKey(home, true);
+    const read = loadAgentKey(home);
+    expect(read !== null && read !== 'unreadable' && Buffer.from(read.publicKey).equals(Buffer.from(fresh.publicKey))).toBe(true);
+  });
+
+  it('pair prints the link and fingerprint, never the key, and is not an MCP tool', () => {
+    const home = tmp();
+    const out = execFileSync(process.execPath, ['--import', 'tsx', join(__dirname, '..', 'integrations', 'pay-mcp', 'src', 'cli.ts'), 'pair'], { env: { ...process.env, GNOMA_PAY_HOME: home }, cwd: join(__dirname, '..'), encoding: 'utf8' });
+    const key = loadAgentKey(home);
+    expect(key && key !== 'unreadable').toBeTruthy();
+    const k = key as Exclude<typeof key, null | 'unreadable'>;
+    expect(out).toContain(k.links.web);
+    expect(out).toContain(`${k.fingerprint.head} … ${k.fingerprint.tail}`);
+    const d = JSON.parse(readFileSync(join(home, AGENT_KEY_FILE), 'utf8')).jwk.d as string;
+    expect(out).not.toContain(d);
+    // Again: the same key.
+    const second = execFileSync(process.execPath, ['--import', 'tsx', join(__dirname, '..', 'integrations', 'pay-mcp', 'src', 'cli.ts'), 'pair'], { env: { ...process.env, GNOMA_PAY_HOME: home }, cwd: join(__dirname, '..'), encoding: 'utf8' });
+    expect(second).toContain('already has a pairing key');
+    expect(second).toContain(k.links.web);
+    expect(setup().tools.map((t) => t.name)).not.toContain('pair');
+  });
+});

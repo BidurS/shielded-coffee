@@ -5,6 +5,7 @@ import {
   checkConfig, creatorRefs, MAX_TIP, PERMIT2, PERMIT_SECONDS, pendingState, pinsFor, readPending, sameRecipient, screeningRejection, settlementPaused, tipAmount,
   TipCheckError, waitEnds, wireBody, writePending, type PendingTip, type TipPins, type WireParameters,
 } from '@shared/walletpay';
+import { nonceText, settledAs, tagPayment } from '@/lib/walletPay/settleTag';
 import { Notice, Reveal } from '@/components/coffee/Disclosure';
 import { Fingerprint } from '@/components/ui';
 import {
@@ -71,7 +72,14 @@ const touchDevice = () => typeof matchMedia === 'function' && matchMedia('(point
 const now = () => Math.floor(Date.now() / 1000);
 const time = (unix: number) => new Date(unix * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-export default function CoffeeWalletPay({ page, address, head, tail, amount }: { page: CoffeePage; address: string; head: string; tail: string; amount: string }) {
+/**
+ * `onSettled` (a tip request link's page, components/coffee/AgentRequest.tsx) hears that the payment
+ * this page started for `settleTag` completed, with AnomaPay's request id: the tag is written beside
+ * the lock as the payment starts (lib/walletPay/settleTag.ts), so a resumed payment begun on another
+ * page, or for another request, is never reported as this one's. It runs after the payment is final
+ * and changes nothing about how a payment is made.
+ */
+export default function CoffeeWalletPay({ page, address, head, tail, amount, settleTag, onSettled }: { page: CoffeePage; address: string; head: string; tail: string; amount: string; settleTag?: string; onSettled?: (requestId: string | null) => void }) {
   const { t, locale } = useI18n();
   const wt = useMemo(() => lazyT(walletPayMessages, locale), [locale]);
   const id = useId();
@@ -249,6 +257,8 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
     if (!w) return setPhase({ k: 'error', text: t('cof.w.noWallet') });
     const ctl = (abort.current = new AbortController());
     let record: PendingTip;
+    // Before the lock and the signature: which request this payment is for (nothing else reads it).
+    if (settleTag) tagPayment(s, nonceText(prep.nonce), settleTag);
     try {
       record = await sendTip(
         { w, store: s, now, submit: submitTip, onStep: (step) => setPhase({ k: 'busy', step }) },
@@ -275,6 +285,10 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
     if (r.state === 'completed') {
       save({ ...record, status: 'completed', txHash: r.txHash ?? undefined });
       setPhase({ k: 'done', txHash: r.txHash });
+      // Only the payment this page started for its request: the lock is per browser, so a resumed one
+      // may be another page's, or another request's to the same recipient.
+      const s = store();
+      if (onSettled && settleTag && s && amt?.ok && settledAs(s, record, settleTag, { head, tail, token: page.token, units: amt.units.toString() })) onSettled(record.requestId ?? null);
     } else if (r.state === 'failed') {
       save({ ...record, status: 'failed' });
       // AnomaPay's address screening is its own check on its server: its message as is, with the request id for its support.

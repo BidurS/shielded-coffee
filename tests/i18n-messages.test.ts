@@ -5,6 +5,7 @@ import { vi } from '../src/i18n/messages/vi';
 import { zh } from '../src/i18n/messages/zh';
 import { coffeeMessages } from '../src/i18n/lazy/coffee';
 import { walletPayMessages } from '../src/i18n/lazy/walletpay';
+import { agentTipMessages } from '../src/i18n/lazy/agenttip';
 import { GLOSSARY_EXEMPT, PROTECTED, TERMS } from '../shared/i18n/glossary';
 import { parse, shape, type Shape } from '../shared/i18n/icu';
 import type { TranslatedLocale } from '../shared/i18n/locales';
@@ -15,7 +16,7 @@ import type { TranslatedLocale } from '../shared/i18n/locales';
  * and the glossary's rendering of Anoma's terms.
  */
 /** Tables that ship in a page's own chunk (src/i18n/lazy.ts): checked with the rest, as one set. */
-const LAZY = [coffeeMessages, walletPayMessages];
+const LAZY = [coffeeMessages, walletPayMessages, agentTipMessages];
 const LANGS: Record<TranslatedLocale, Record<string, string>> = {
   zh: Object.assign({}, zh, ...LAZY.map((t) => t.zh)),
   ko: Object.assign({}, ko, ...LAZY.map((t) => t.ko)),
@@ -88,7 +89,7 @@ describe.each(Object.entries(LANGS))('%s messages', (lang, msgs) => {
 
   it('are not left in English by accident', () => {
     // A few strings are legitimately the same in every language: names, formats and terms of art.
-    const SAME_OK = new Set(['cof.title', 'cof.shell.name', 'cof.b.count', 'cof.e.via', 'cof.copyWhat.address', 'cof.b.pageSummary', 'cof.b.markdown', 'cof.b.token', 'cof.w.beta', 'cof.ls.ensPh']);
+    const SAME_OK = new Set(['cof.title', 'cof.shell.name', 'cof.b.count', 'cof.e.via', 'cof.copyWhat.address', 'cof.b.pageSummary', 'cof.b.markdown', 'cof.b.token', 'cof.w.beta', 'cof.ls.ensPh', 'cof.agent.label']);
     const same = Object.keys(EN).filter((k) => msgs[k] === EN[k] && !SAME_OK.has(k));
     expect(same).toEqual([]);
   });

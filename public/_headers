@@ -32,7 +32,7 @@
   Cross-Origin-Embedder-Policy: require-corp
   Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
 
-# Pages that never run the wallet panel: the builder (also at /) and the button.
+# Pages that never run the wallet panel: the builder (also at /), the button and the pair page.
 /
   Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
 
@@ -43,6 +43,13 @@
   Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
 
 /*/embed/coffee
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
+
+# The pair page (/coffee/pair#<key>, gnoma-pay-mcp pair) runs no wallet panel either.
+/coffee/pair
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
+
+/*/coffee/pair
   Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
 
 /zh

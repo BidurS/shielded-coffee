@@ -41,8 +41,8 @@ export function withSource(finding) {
 const HASHED = /^[\w.-]+-[\w-]{8}\.(?:js|css|wasm|woff2?|ttf|svg|png|webp|jpg|avif)$/;
 
 /** The Shielded Coffee pages, in every language: they show where a payment goes. */
-export const PAYMENT_PAGE = /^(?:\/[a-z]{2})?(?:(?:\/labs|\/embed)?\/coffee|\/coffee\/[^/]+\.eth)$/;
-export const PAYMENT_PAGES = ['', '/zh', '/ko', '/vi'].flatMap((pre) => ['/coffee', '/labs/coffee', '/embed/coffee'].map((p) => pre + p));
+export const PAYMENT_PAGE = /^(?:\/[a-z]{2})?(?:(?:\/labs|\/embed)?\/coffee|\/coffee\/[^/]+\.eth|\/coffee\/pair)$/;
+export const PAYMENT_PAGES = ['', '/zh', '/ko', '/vi'].flatMap((pre) => ['/coffee', '/labs/coffee', '/embed/coffee', '/coffee/pair'].map((p) => pre + p));
 /** Cloudflare Web Analytics, which Cloudflare injects into pages; never allowed on payment pages (scripts/verify-live.mjs allows it nowhere). */
 export const BEACON_HOST = 'static.cloudflareinsights.com';
 
