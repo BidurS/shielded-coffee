@@ -29,7 +29,32 @@ Built for the BNB Chain Privacy Hackathon (AnomaPay track).
 On exploreanoma.com the builder sits inside the Gnoma Explorer, under Experiments. This repository
 builds the same pages on their own.
 
+## Status: actively developed
+
+- The project is updated almost daily.
+- New features land after the tests pass and an independent review.
+- The live site and this repository track each other. The commit history shows what changed when.
+- More is planned, for example:
+  - publishing `gnoma-pay-mcp` to npm (today it is built from this repository);
+  - wallet pay beyond USDT and USDC on BNB Chain, once each new token or chain is pinned and tested.
+
 ## How it works
+
+### Four ways to tip
+
+1. **Tip page, then the AnomaPay app.** For supporters with an AnomaPay account. Private: who paid
+   whom and how much. Public: nothing about the payment itself.
+2. **Pay from any browser wallet (beta).** One Permit2 signature; AnomaPay's relayer submits the
+   transaction. USDT or USDC on BNB Chain, at most 25 per tip. Private: the recipient. Public: the
+   payer's wallet and the deposit amount.
+3. **Telegram `/tip` with [@Exploreanomabot](https://t.me/Exploreanomabot).** The bot replies with
+   a button to the recipient's tip page and never moves money. Private: the payment, made in
+   AnomaPay. Kept by the bot: the creator's Telegram id, username and Pay Address, until `/forgetpay`.
+4. **AI agents.** The read-only `anomapay_*` tools at exploreanoma.com/mcp and the local
+   `gnoma-pay-mcp` server only prepare links; a person approves each tip in AnomaPay. Private: the
+   payment. Kept: nothing on the hosted tools; a ledger on the person's own machine for `gnoma-pay-mcp`.
+
+### Paying in the AnomaPay app
 
 ```mermaid
 sequenceDiagram
@@ -52,6 +77,37 @@ sequenceDiagram
     S->>A: compare the 10 + 10 characters, approve
     A->>P: shielded transfer
     P-->>C: tokens arrive in the creator's AnomaPay balance
+```
+
+### Paying from a browser wallet (beta)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor S as Supporter
+    participant T as Tip page (in the browser)
+    participant W as Browser wallet
+    participant A as AnomaPay server and relayer
+    participant PA as Protocol Adapter on BNB Chain
+    actor C as Creator
+
+    S->>T: pick an amount, press Pay with your wallet
+    T->>W: find wallets with EIP-6963, connect the one picked
+    T->>W: switch to BNB Chain, add it first if the wallet lacks it
+    T->>A: GET /configuration/all
+    T->>T: compare forwarder, token and verifying key with the pinned values
+    T->>W: read paused and verifier state of the Protocol Adapter, eth_call
+    T->>T: check balance, build the transfer with the SDK
+    T->>W: approve exactly the amount to Permit2, only if the allowance is short, gas in BNB
+    S->>T: review and confirm
+    T->>T: write a lock in localStorage, one signature per browser
+    T->>W: one EIP-712 Permit2 signature
+    T->>A: POST /transactions/bsc with the signed request
+    A->>A: build the proof
+    A->>PA: relayer submits the transaction
+    PA-->>C: tokens reach the creator's private AnomaPay balance
+    T->>A: follow the status until final, then link BscScan and Gnoma Explorer
+    Note over S,C: Public on BNB Chain: the payer's wallet and the deposit amount. Private: the recipient.
 ```
 
 - **The link is the page.** Compact JSON (`{v, t: Pay Address, n: name, k: token, a: amounts, m: note}`),
