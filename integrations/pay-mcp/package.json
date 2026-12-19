@@ -1,0 +1,49 @@
+{
+  "name": "gnoma-pay-mcp",
+  "version": "0.1.0",
+  "description": "A local MCP server that lets an AI agent prepare private tips through AnomaPay under limits a person sets: a cap per payment, a cap per day, a recipient allowlist and a local ledger. It prepares; a person approves in AnomaPay. No dependencies.",
+  "type": "module",
+  "main": "dist/integrations/pay-mcp/src/index.js",
+  "types": "dist/integrations/pay-mcp/src/index.d.ts",
+  "bin": {
+    "gnoma-pay-mcp": "dist/integrations/pay-mcp/src/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/integrations/pay-mcp/src/index.d.ts",
+      "import": "./dist/integrations/pay-mcp/src/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "license": "MIT",
+  "homepage": "https://exploreanoma.com/developers#mcp",
+  "keywords": [
+    "anoma",
+    "anomapay",
+    "mcp",
+    "model-context-protocol",
+    "agent",
+    "payments",
+    "privacy"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/fix-imports.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "cd ../.. && vitest run tests/pay-mcp.test.ts",
+    "prepublishOnly": "npm run build"
+  },
+  "devDependencies": {
+    "typescript": "^5.9"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

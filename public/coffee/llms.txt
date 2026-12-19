@@ -1,0 +1,229 @@
+# Shielded Coffee: integration guide for AI agents and developers
+
+> How another app can "accept coffee": let its users receive private tips in AnomaPay through a Shielded Coffee tip page, a framed button, a plain link or Gnoma's hosted MCP tools. Everything below is read from the code that serves https://exploreanoma.com. Gnoma never holds, moves or sees the money.
+
+Canonical address of this file: https://exploreanoma.com/coffee/llms.txt (the same file is on the IPFS copy at https://gnoma.eth.limo/coffee/llms.txt). The site-wide file is https://exploreanoma.com/llms.txt.
+
+## 1. What it is
+
+Shielded Coffee turns an AnomaPay Pay Address into a tip page. The whole page (recipient, display name, token, suggested amounts, optional note) lives in the link, after the `#`: browsers never send that part to any server, so Gnoma stores nothing and the same link works on exploreanoma.com and on the IPFS copy (gnoma.eth.limo). The page shows the recipient's fingerprint (the first and last 10 characters of the Pay Address), then hands the payment to the official AnomaPay app (https://anomapay.app) with recipient, token and amount filled in. The payer approves in AnomaPay with their own account. Payments inside AnomaPay are private from the public. A beta "Pay with your wallet" panel on the same page also lets a payer tip from any EVM browser wallet (section 8). Run by Gnoma Explorer, an independent explorer; AnomaPay itself is run by AnomaPay, not by Gnoma.
+
+Pieces you can use:
+- Tip page: https://exploreanoma.com/coffee#<payload> (section 2). The builder for people: https://exploreanoma.com/labs/coffee
+- Button widget to frame: https://exploreanoma.com/embed/coffee#<payload> (section 5)
+- Hosted MCP tools at https://exploreanoma.com/mcp: anomapay_verify_pay_address, anomapay_pay_request, anomapay_supported (section 6)
+- Telegram bot @Exploreanomabot (https://t.me/Exploreanomabot): a creator sends /setpay <Pay Address> in a private chat; anyone can then reply to them with /tip 5, or send /tip @user 5, and gets a button to the tip page. /mypay shows it again, /forgetpay deletes what the bot keeps.
+
+## 2. The tip link
+
+Format (English): `https://exploreanoma.com/coffee#<payload>`
+Other languages: `https://exploreanoma.com/zh/coffee#<payload>` (also `/ko/`, `/vi/`).
+IPFS copy (hash routing): `https://gnoma.eth.limo/#/coffee#<payload>`, `https://gnoma.eth.limo/#/zh/coffee#<payload>`. The builder offers the gnoma.eth copy first, because no server of Gnoma's can change it.
+
+`<payload>` is base64url (RFC 4648 section 5 alphabet `A-Z a-z 0-9 - _`, no `=` padding) of the UTF-8 bytes of a compact JSON object:
+
+| key | type | required | rule |
+|---|---|---|---|
+| `v` | number | yes | must be `1` |
+| `t` | string | yes | the recipient's AnomaPay Pay Address (section 3) |
+| `n` | string | yes | display name, plain text, 1 to 40 characters after trimming (JavaScript string length) |
+| `k` | string | yes | token id `<network>:<symbol>`, lower case, matching `^[a-z0-9-]{2,24}:[a-z0-9.]{1,16}$`, e.g. `bsc:usdt` |
+| `a` | array of strings | yes | 1 to 4 suggested amounts in whole tokens, each matching `^(?:0|[1-9]\d{0,6})(?:\.\d{1,18})?$`, above 0 and at most 1000000, e.g. `"5"`, `"2.5"` (strings, not numbers) |
+| `m` | string | no | one-line note, plain text, at most 140 characters after trimming; leave the key out when empty |
+
+Text rules for `n` and `m`: no control or format characters (bidi marks, zero-width characters, soft hyphen, tag characters), no line or paragraph separators, no Hangul filler characters. Trim before encoding.
+
+The decoder refuses (and the page shows "Part of the link is missing or was changed") a payload longer than 1500 characters, any character outside `A-Za-z0-9_-`, `v` other than 1, or any field that breaks a rule above. There is no partial rendering: a page is either fully valid or not shown. Key order does not matter. Anything in a query string is never read into the recipient, token or amounts.
+
+The payer can pick one of the suggested amounts or type another amount on the page. The token is fixed by `k`; if AnomaPay's live list does not include it, the page warns the payer that the payment may fail.
+
+### Worked example
+
+Gnoma's own public Pay Address (the one Gnoma accepts tips at; fingerprint `3XznF9dXov` ... `A7CKo9aBSP`):
+
+```text
+3XznF9dXov6JUiJjzvmvHvipbN7fW4Db4uAJyBc6sqBqFdYbbzY9kpWdE5rZAMNYrGBqMnNxL6bDcHpXPUEP2qKpLqEicmiKWPycLdCceqLHGpsowPPj7pYFLFqWix5FHYhipVcUfBhsaW1RhjP4AMTP95GyExTJQWc88nALo3wt7vA7CKo9aBSP
+```
+
+Page: name "Gnoma Explorer", token `bsc:usdt`, amounts 1, 3, 5, note "Thanks for keeping Anoma data open."
+
+JSON (compact, exactly as encoded):
+
+```json
+{"v":1,"t":"3XznF9dXov6JUiJjzvmvHvipbN7fW4Db4uAJyBc6sqBqFdYbbzY9kpWdE5rZAMNYrGBqMnNxL6bDcHpXPUEP2qKpLqEicmiKWPycLdCceqLHGpsowPPj7pYFLFqWix5FHYhipVcUfBhsaW1RhjP4AMTP95GyExTJQWc88nALo3wt7vA7CKo9aBSP","n":"Gnoma Explorer","k":"bsc:usdt","a":["1","3","5"],"m":"Thanks for keeping Anoma data open."}
+```
+
+Payload:
+
+```payload
+eyJ2IjoxLCJ0IjoiM1h6bkY5ZFhvdjZKVWlKanp2bXZIdmlwYk43Zlc0RGI0dUFKeUJjNnNxQnFGZFliYnpZOWtwV2RFNXJaQU1OWXJHQnFNbk54TDZiRGNIcFhQVUVQMnFLcExxRWljbWlLV1B5Y0xkQ2NlcUxIR3Bzb3dQUGo3cFlGTEZxV2l4NUZIWWhpcFZjVWZCaHNhVzFSaGpQNEFNVFA5NUd5RXhUSlFXYzg4bkFMbzN3dDd2QTdDS285YUJTUCIsIm4iOiJHbm9tYSBFeHBsb3JlciIsImsiOiJic2M6dXNkdCIsImEiOlsiMSIsIjMiLCI1Il0sIm0iOiJUaGFua3MgZm9yIGtlZXBpbmcgQW5vbWEgZGF0YSBvcGVuLiJ9
+```
+
+Tip page: https://exploreanoma.com/coffee#eyJ2IjoxLCJ0IjoiM1h6bkY5ZFhvdjZKVWlKanp2bXZIdmlwYk43Zlc0RGI0dUFKeUJjNnNxQnFGZFliYnpZOWtwV2RFNXJaQU1OWXJHQnFNbk54TDZiRGNIcFhQVUVQMnFLcExxRWljbWlLV1B5Y0xkQ2NlcUxIR3Bzb3dQUGo3cFlGTEZxV2l4NUZIWWhpcFZjVWZCaHNhVzFSaGpQNEFNVFA5NUd5RXhUSlFXYzg4bkFMbzN3dDd2QTdDS285YUJTUCIsIm4iOiJHbm9tYSBFeHBsb3JlciIsImsiOiJic2M6dXNkdCIsImEiOlsiMSIsIjMiLCI1Il0sIm0iOiJUaGFua3MgZm9yIGtlZXBpbmcgQW5vbWEgZGF0YSBvcGVuLiJ9
+
+### JavaScript encoder (browser or Node 18+)
+
+```js
+function coffeePayload(page) {
+  const compact = { v: 1, t: page.to.trim(), n: page.name.trim(), k: page.token, a: page.amounts };
+  if (page.note && page.note.trim()) compact.m = page.note.trim();
+  const bytes = new TextEncoder().encode(JSON.stringify(compact));
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+```
+
+Usage: `'https://exploreanoma.com/coffee#' + coffeePayload({ to, name: 'Gnoma Explorer', token: 'bsc:usdt', amounts: ['1', '3', '5'], note: 'Thanks for keeping Anoma data open.' })`. This encoder does not validate: check every field against the table first, or check the address with anomapay_verify_pay_address.
+
+### Python encoder (3.8+)
+
+```python
+import base64, json
+
+def coffee_payload(to, name, token, amounts, note=None):
+    page = {"v": 1, "t": to.strip(), "n": name.strip(), "k": token, "a": amounts}
+    if note and note.strip():
+        page["m"] = note.strip()
+    raw = json.dumps(page, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+```
+
+Usage: `"https://exploreanoma.com/coffee#" + coffee_payload(address, "Gnoma Explorer", "bsc:usdt", ["1", "3", "5"], "Thanks for keeping Anoma data open.")`. Both encoders give the payload above for the example.
+
+## 3. The Pay Address
+
+An AnomaPay Pay Address is base58 (Bitcoin alphabet) of exactly 135 bytes: four public keys (33 + 33 + 33 + 32 bytes) followed by a big-endian CRC-32 (IEEE 802.3) of those 131 bytes. As text it is 184 or 185 characters. It is not a 0x address and cannot be looked up in the explorer.
+
+The CRC catches typing mistakes only. It proves nothing about who owns the address, and nothing about whether AnomaPay will accept the payer or the recipient: AnomaPay screens addresses and refuses some regions on its own servers.
+
+The fingerprint is the first 10 and last 10 characters. A creator should publish their fingerprint on their own profiles, copied from their own AnomaPay app.
+
+## 4. Tokens, networks and the direct AnomaPay link
+
+Call the MCP tool anomapay_supported for the token list this site ships. Today it is `bsc:usdt` (the default), `bsc:usdc`, `ethereum:usdc`, `ethereum:usdt`. The list is built in and may lag AnomaPay's live list; AnomaPay's own app shows what it accepts now.
+
+Direct AnomaPay links (what the tip page's buttons open):
+- Payment request, recipient + token + amount filled in and read-only: `https://anomapay.app/personal/pay/<data>`, where `<data>` is base58( the 135 Pay Address bytes followed by UTF-8 `"<token>|<amount>"` ), e.g. `bsc:usdt|3`. The amount is whole tokens, same rule as the tip page.
+- Send form, recipient (and token) filled in, payer types the amount: `https://anomapay.app/personal/send?address=<Pay Address>&token=<token id>`
+
+anomapay_pay_request builds both for you; prefer it to hand-rolling base58.
+
+When to use which:
+- Prefer the tip page. It shows the fingerprint to compare, explains the sign-in caveat (section 9), lets the payer choose an amount, offers wallet pay, and works from IPFS.
+- Use the direct payment-request link only where your own interface already shows the recipient's 10 + 10 fingerprint and the sign-in note next to it, for example an agent replying to one person in a chat.
+
+## 5. Embeds: the button widget
+
+The button is a small card that opens the tip page in a new tab. It reads nothing from any server: name and note come from the fragment.
+
+```html
+<iframe src="https://exploreanoma.com/embed/coffee#<payload>" title="Shielded Coffee tip button" width="360" height="156" style="border:0;border-radius:12px;max-width:100%" loading="lazy" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+```
+
+Keep the `sandbox` value: the button needs scripts and popups (its link opens the tip page in a normal new tab) and nothing else. `referrerpolicy` lets Gnoma count which site a widget is on, never the host page's path or query.
+
+The look goes in the query, between `/embed/coffee` and `#`. Unknown keys are ignored; an invalid value falls back to its default; no option can change the recipient, token or amounts.
+
+| option | values (default first) |
+|---|---|
+| `layout` | `card`, `row`, `button`, `link` |
+| `size` | `md`, `sm`, `lg` |
+| `label` | `tip` ("Tip privately"), `coffee`, `support`, `thanks`, `custom` |
+| `text` | with `label=custom` only: 1 to 24 characters, no digits, no URL, domain, `@` handle or `0x`, no token names (USDT, USDC, BNB, ETH, ...), letters from at most one of Latin, Greek, Cyrillic. Refused text falls back to the `tip` label, and custom text always keeps the token line. |
+| `icon` | `coffee`, `heart`, `sparkles`, `gift`, `zap`, `none` |
+| `align` | `start`, `center`, `end` |
+| `radius` | `md`, `none`, `sm`, `lg`, `full` |
+| `note` | `0` hides the creator's note |
+| `via` | `0` hides the "AnomaPay · USDT" token line |
+| `accent` | 3 or 6 hex digits without `#`, e.g. `accent=0a7` |
+| `bg` | `transparent`, only together with a `theme` other than `auto` |
+| `theme` | `auto`, `light`, `dark`, `dim`, `contrast`, `aurora` |
+| `lang` | `en`, `zh`, `ko`, `vi` (the button's language and the tip page it opens); `/zh/embed/coffee#...` works too |
+| `resize` | `1`: the frame reports its height (below) |
+
+Frame size per layout (width x height for sm / md / lg): card 360 x 148 / 156 / 176; row full width x 64 / 72 / 84; button 240 x 52 / 56 / 68; link 240 x 32 / 36 / 44.
+
+Auto-resize (`?resize=1`): the frame posts `{ "type": "gnoma:embed-size", "v": 1, "height": <integer CSS px> }` to `window.parent` with target `*`, once per animation frame at most and only when the height changes; heights are clamped to 60 to 2000. It listens to nothing. Gnoma serves no host script: give the iframe an `id` and paste this into your page, checking the origin, the source frame, the type and the version:
+
+```html
+<script>(function(){var O="https://exploreanoma.com",f=document.getElementById("gnoma-coffee");if(!f)return;addEventListener("message",function(e){var d=e.data;if(e.origin!==O||e.source!==f.contentWindow||!d||d.type!=="gnoma:embed-size"||d.v!==1||!Number.isInteger(d.height))return;f.style.height=Math.min(2000,Math.max(60,d.height))+"px"})})();</script>
+```
+
+IPFS copy of the button: `https://gnoma.eth.limo/#/embed/coffee?<query>#<payload>`, e.g. `https://gnoma.eth.limo/#/embed/coffee?layout=button&theme=dark#<payload>` (use origin `https://gnoma.eth.limo` in the resize script). The query sits inside the hash route, before the payload.
+
+Do not frame the tip page itself (/coffee): it is served with `X-Frame-Options: SAMEORIGIN` and a strict Content-Security-Policy. Open it in a new tab.
+
+Plain link or button with no frame: link to the tip URL with `target="_blank" rel="noopener noreferrer"`, e.g. `<a href="https://exploreanoma.com/coffee#<payload>" target="_blank" rel="noopener noreferrer">Tip privately</a>`.
+
+QR code: encode the tip URL (the builder encodes the gnoma.eth copy) with a QR library that runs in your own code. Do not send the URL to an online QR image service: it would receive the fragment that the link otherwise keeps from every server.
+
+## 6. Hosted MCP tools
+
+Endpoint: `POST https://exploreanoma.com/mcp` (also `/api/v2/mcp`). JSON-RPC 2.0 over Streamable HTTP, stateless: one JSON request per POST, one JSON answer, no session, no event stream, no batches, body at most 64 KiB, no auth. Protocol versions: 2025-06-18, 2025-03-26, 2024-11-05 (an `MCP-Protocol-Version` header naming another one gets 400). Any MCP client that accepts an HTTP server URL can add it directly.
+
+The three payment tools are answered inside the Worker with plain byte work: they read no database, keep nothing, hold no secret and never call AnomaPay. They can check an address and build links; they cannot pay and cannot tell whether AnomaPay will accept a payer or recipient.
+
+- anomapay_verify_pay_address `{ address }`: `{ valid, address, fingerprint: { head, tail, chars: 10, short }, bytes: 135, sendUrl, note }`, or `{ valid: false, reason }`.
+- anomapay_pay_request `{ address, amount, token?, name? }` (token default `bsc:usdt`; name default "Tip", at most 40 characters): `{ recipient: { address, fingerprint }, token, amount, knownToken, payUrl, sendUrl, tipPage: { web, ipfs }, note }`. The tip page it builds offers that one amount. A bad argument comes back as `isError: true` with a text reason.
+- anomapay_supported `{}`: app URL, tokens, default token, amount rule, Pay Address layout, payment-request format, limits.
+
+Example call:
+
+```bash
+curl -s https://exploreanoma.com/mcp -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"anomapay_pay_request","arguments":{"address":"3XznF9dXov6JUiJjzvmvHvipbN7fW4Db4uAJyBc6sqBqFdYbbzY9kpWdE5rZAMNYrGBqMnNxL6bDcHpXPUEP2qKpLqEicmiKWPycLdCceqLHGpsowPPj7pYFLFqWix5FHYhipVcUfBhsaW1RhjP4AMTP95GyExTJQWc88nALo3wt7vA7CKo9aBSP","amount":"3","name":"Gnoma Explorer"}}}'
+```
+
+The answer is `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"<the same JSON as text>"}],"structuredContent":{...}}}`; read `result.structuredContent`. Its `fingerprint.short` here is `3XznF9dXov…A7CKo9aBSP` and `note` begins "Nothing has been paid."
+
+Other methods: `initialize`, `tools/list` (21 read-only tools: the three above plus explorer tools), `resources/list`, `resources/read`, `ping`. A GET on /mcp answers 405 with a short description.
+
+## 7. Limits
+
+- MCP and API calls: 120 a minute per caller address without a key. A free API key (`POST https://exploreanoma.com/api/v2/keys` with `{"label": "..."}`, no account; send it as `x-api-key`) gives 600 a minute and 5,000 a day of its own. Over a limit: HTTP 429 with `Retry-After`.
+- Tip pages and the button make no call to Gnoma's API for the payment. Building links needs no call at all if you encode them yourself (section 2).
+- Amounts: tip page and payment request at most 1000000 whole tokens; Telegram /tip at most 10000; wallet pay at most 25 per tip (section 8).
+
+## 8. Pay with your wallet (beta)
+
+A panel on the tip page lets a payer tip from MetaMask or any browser wallet with no AnomaPay account. Facts:
+- BNB Chain only; tokens with pinned contracts: `bsc:usdt` (tested in production) and `bsc:usdc`. Any other token shows "not available" and the payer uses AnomaPay.
+- Only one of the page's own suggested amounts, never a typed one, and at most 25 tokens per tip.
+- The wallet approves exactly that amount for Permit2 (gas only) when needed, then signs one Permit2 message (valid 30 minutes) naming Anoma's forwarder as spender. AnomaPay's server builds the proof and its relayer submits the payment. One signature at a time per browser, to avoid paying twice.
+- The payer's deposit (wallet address and amount) is public on BNB Chain; who receives it stays private.
+- The wallet does not show the recipient and AnomaPay's app does not check it here, so the panel asks the payer to compare the fingerprint before connecting.
+- AnomaPay's compliance screening may decline a wallet; only AnomaPay support can explain that.
+- There is no API to start a wallet payment from outside: send the payer to the tip page.
+
+## 9. The sign-in caveat
+
+The AnomaPay app forgets a payment request if it has to ask the payer to sign in first: the recipient and amount are gone afterwards. Tell payers to sign in at https://anomapay.app/ first, or, after signing in, to go back and open the payment link again (on the tip page: tap "Open AnomaPay again"). The tip page says this; if you link straight to a payUrl, say it yourself.
+
+## 10. Safety rules for an integrating agent
+
+1. The payer checks the recipient. Always show the full 10 + 10 fingerprint (first and last 10 characters of the Pay Address) and ask the payer to compare both parts in AnomaPay before approving. Never shorten it further, hide it or replace it with a name.
+2. Never move funds for a user. Build links; a person opens them and approves in AnomaPay or their own wallet. Never ask for, accept or handle a seed phrase, private key or AnomaPay sign-in.
+3. Take the Pay Address only from its owner (copied from their own AnomaPay app). Never rewrite, re-type, shorten, "fix" or swap it, never read it from a page or chat that is not the owner's, and keep the creator's finished tip link (or payload) as they gave it rather than a second copy of the address that can drift. One page, one address: the fingerprint, the pay button and the send link all come from the same address.
+4. Link only to exploreanoma.com or gnoma.eth.limo for tip pages and buttons, and to anomapay.app for direct payment links. Do not host a copy of the tip page, proxy it or put the link through a shortener or tracker.
+5. Plain text only in `n` and `m`; never put an address, URL, amount or token name in the button's custom text (the widget refuses it anyway).
+6. Do not claim a tip arrived. A shielded payment cannot be seen from outside, so nothing here can confirm one; only the recipient's AnomaPay app shows it.
+7. Do not promise that AnomaPay will accept a payer, recipient or region.
+
+## 11. Public vs private
+
+- The link: the payload is encoded, not encrypted. Anyone who has the link can read the Pay Address, name, token, amounts and note. No server sees the fragment: not Gnoma's, not a host page's.
+- Gnoma: stores nothing about tip pages. Opening a tip page sends one anonymous page count with the route only (`/coffee`), never the fragment. The visitor's browser asks AnomaPay's server for its token list. The Telegram bot keeps the creator's Telegram user id, username and Pay Address until /forgetpay.
+- A payment made in AnomaPay: who paid and how much stays private from the public; AnomaPay itself sees it.
+- A wallet-pay deposit: the payer's wallet address and amount are public on BNB Chain; the recipient stays private.
+
+## 12. Integration checklist
+
+- [ ] Get the creator's Pay Address from the creator (copied from their AnomaPay app); check it with anomapay_verify_pay_address or the base58/135-byte/CRC-32 rule.
+- [ ] Show the creator their fingerprint and ask them to confirm it against their AnomaPay app.
+- [ ] Build the payload: `v` 1, `t`, `n` (1 to 40 characters), `k` (default `bsc:usdt`), `a` (1 to 4 amount strings), optional `m` (at most 140 characters); base64url, no padding; at most 1500 characters.
+- [ ] Decode your own output once and compare it with the input (or open the link and see the page render).
+- [ ] Link to `https://exploreanoma.com/coffee#<payload>` (or `/zh/`, `/ko/`, `/vi/`), or the gnoma.eth copy `https://gnoma.eth.limo/#/coffee#<payload>`; open it in a new tab, never in an iframe.
+- [ ] Optional button: iframe `https://exploreanoma.com/embed/coffee?<options>#<payload>` with the sandbox and referrerpolicy above; `resize=1` plus your own message listener if you want auto height.
+- [ ] Next to any direct payUrl, show the 10 + 10 fingerprint and the sign-in note.
+- [ ] Never move funds, never ask for keys, never claim a tip arrived.
+- [ ] Respect 429 and `Retry-After` on /mcp; use an API key for steady traffic.
