@@ -1,0 +1,55 @@
+# Response headers for static hosts that read a _headers file (Cloudflare Pages and Workers static
+# assets, Netlify). Every page here is a payment page: it shows the Pay Address a payment goes to.
+#
+# The policy is the one exploreanoma.com serves its Shielded Coffee pages with, unchanged: no
+# script but the site's own files (no inline script, no analytics beacon, no third-party host), no
+# network calls but the site itself and AnomaPay's two servers, no plugins, no <base>, frames from
+# the site only. 'unsafe-inline' in style-src allows React style props only; scripts never get it.
+# Fonts are served from the site too (src/fonts.css), so no font host learns of a visit.
+#
+# 'wasm-unsafe-eval' lets the wallet panel (Pay with your wallet, beta) compile the AnomaPay SDK's
+# WebAssembly, a same-origin /assets/ file; it allows compiling WebAssembly only, never eval of a
+# string. Only the tip page (/coffee, /<lang>/coffee) runs that panel, so the builder and the button
+# get a second policy without it: a browser enforces every policy it receives (hosts join two rules'
+# values with a comma), so the second can only take away from the first.
+#
+# The token order is fixed: script-src 'self' 'wasm-unsafe-eval' (scripts/lib/verify-live.mjs and
+# src/csp.ts read it so). On exploreanoma.com an edge Worker (src/csp.ts) also narrows 'self' to
+# <origin>/assets/; a plain static host cannot, which is the one difference (see SECURITY.md).
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
+
+# The button is made to be framed by other sites: a read-only page with one link and no actions to
+# hijack. The two Cross-Origin headers let it load inside pages that are cross-origin isolated.
+/embed/*
+  ! X-Frame-Options
+  Cross-Origin-Resource-Policy: cross-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
+
+# Pages that never run the wallet panel: the builder (also at /) and the button.
+/
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
+
+/labs/coffee
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
+
+/*/labs/coffee
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
+
+/*/embed/coffee
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
+
+/zh
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
+
+/ko
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
+
+/vi
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https://pay.v2.prod.heliax.app https://galileo.v2.prod.heliax.app; frame-src 'self'
