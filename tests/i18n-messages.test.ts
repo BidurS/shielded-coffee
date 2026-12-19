@@ -3,6 +3,8 @@ import { en } from '../src/i18n/messages/en';
 import { ko } from '../src/i18n/messages/ko';
 import { vi } from '../src/i18n/messages/vi';
 import { zh } from '../src/i18n/messages/zh';
+import { coffeeMessages } from '../src/i18n/lazy/coffee';
+import { walletPayMessages } from '../src/i18n/lazy/walletpay';
 import { GLOSSARY_EXEMPT, PROTECTED, TERMS } from '../shared/i18n/glossary';
 import { parse, shape, type Shape } from '../shared/i18n/icu';
 import type { TranslatedLocale } from '../shared/i18n/locales';
@@ -12,8 +14,24 @@ import type { TranslatedLocale } from '../shared/i18n/locales';
  * keys, the same arguments, plural/select arguments and rich-text tags, the same protected names
  * and the glossary's rendering of Anoma's terms.
  */
-const LANGS: Record<TranslatedLocale, Record<string, string>> = { zh, ko, vi };
-const EN = en as Record<string, string>;
+/** Tables that ship in a page's own chunk (src/i18n/lazy.ts): checked with the rest, as one set. */
+const LAZY = [coffeeMessages, walletPayMessages];
+const LANGS: Record<TranslatedLocale, Record<string, string>> = {
+  zh: Object.assign({}, zh, ...LAZY.map((t) => t.zh)),
+  ko: Object.assign({}, ko, ...LAZY.map((t) => t.ko)),
+  vi: Object.assign({}, vi, ...LAZY.map((t) => t.vi)),
+};
+const EN = Object.assign({}, en, ...LAZY.map((t) => t.en)) as Record<string, string>;
+
+describe('chunk-local message tables', () => {
+  it('never reuse a key of the main messages or of one another', () => {
+    const seen = new Set(Object.keys(en));
+    for (const t of LAZY) for (const k of Object.keys(t.en)) {
+      expect(seen.has(k), k).toBe(false);
+      seen.add(k);
+    }
+  });
+});
 const sorted = (s: Set<string>) => [...s].sort();
 const shapeOf = (src: string): Shape => shape(parse(src));
 

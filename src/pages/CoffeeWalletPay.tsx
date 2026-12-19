@@ -1,17 +1,21 @@
-import { Check, ExternalLink, Eye, FlaskConical, Loader2, Lock, Wallet, WalletCards } from 'lucide-react';
+import { Check, ExternalLink, Eye, Flame, FlaskConical, Loader2, Lock, Smartphone, Wallet, WalletCards } from 'lucide-react';
 import { useEffect, useId, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { CoffeePage } from '@shared/anomapay';
 import {
-  checkConfig, creatorRefs, MAX_TIP, PERMIT2, PERMIT_SECONDS, pendingState, pinsFor, readPending, screeningRejection, settlementPaused, tipAmount,
+  checkConfig, creatorRefs, MAX_TIP, PERMIT2, PERMIT_SECONDS, pendingState, pinsFor, readPending, sameRecipient, screeningRejection, settlementPaused, tipAmount,
   TipCheckError, waitEnds, wireBody, writePending, type PendingTip, type TipPins, type WireParameters,
 } from '@shared/walletpay';
 import { Notice, Reveal } from '@/components/coffee/Disclosure';
 import { Fingerprint } from '@/components/ui';
 import {
   allowanceOf, approveExact, assertAdapterLive, balanceOf, chainIdOf, connect, fetchConfig, injectedWallet, messageOf, sendTip, submitTip, switchChain, TipSendError, WalletError, watchTip,
+  type Eip1193,
 } from '@/lib/walletPay/wallet';
+import { CHOSEN_KEY, chooseWallet, discoverWallets, type WalletOption } from '@/lib/walletPay/discover';
 import { useDisclosure } from '@/lib/disclosure';
-import { useT } from '@/i18n/context';
+import { useI18n } from '@/i18n/context';
+import { lazyT } from '@/i18n/lazy';
+import { walletPayMessages } from '@/i18n/lazy/walletpay';
 
 /**
  * Pay with your wallet (beta): the tip page's second way to pay, below "Open in AnomaPay", which
@@ -19,7 +23,8 @@ import { useT } from '@/i18n/context';
  * ?walletpay=1). The AnomaPay SDK and its WebAssembly load on the first click, not with the page.
  *
  * Steps: the supporter ticks that the fingerprint matches what the creator published; then
- * connect → right chain → AnomaPay's settings checked against the pins → the Protocol Adapter read
+ * the wallet (EIP-6963: a picker when several are installed, else window.ethereum) → connect →
+ * right chain (added to the wallet from the pins when it lacks it) → AnomaPay's settings checked against the pins → the Protocol Adapter read
  * through the wallet (not paused, its verifier not paused; fail closed) → balance → the SDK loaded
  * and the action built for the creator's Pay Address (checked against references computed without
  * the SDK) → an exact Permit2 approval if the allowance is short → review → one Permit2 signature
@@ -30,7 +35,9 @@ type Sdk = typeof import('@/lib/walletPay/walletPaySdk');
 type Prepared = { wallet: string; network: string; units: bigint; draft: ReturnType<Sdk['draftTip']>; deadline: number; nonce: Uint8Array };
 type Phase =
   | { k: 'idle' }
-  | { k: 'busy'; step: 'connect' | 'chain' | 'config' | 'approve' | 'build' | 'sign' | 'submit' | 'watch'; status?: string }
+  | { k: 'busy'; step: 'connect' | 'chain' | 'addChain' | 'config' | 'approve' | 'build' | 'sign' | 'submit' | 'watch'; status?: string }
+  /** several wallets announced themselves (EIP-6963) and none was chosen this session */
+  | { k: 'pick'; wallets: WalletOption[] }
   | { k: 'review'; prep: Prepared }
   | { k: 'done'; txHash: string | null }
   /** `wallet`: a signature (or an accepted request) exists, so the page points at the wallet's transfers on the explorer */
@@ -43,11 +50,30 @@ const store = (): Storage | null => {
     return null;
   }
 };
+const session = (): Storage | null => {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+};
+const recalled = (): string | null => session()?.getItem(CHOSEN_KEY) ?? null;
+const remember = (id: string | null) => {
+  try {
+    if (id && id !== 'injected') session()?.setItem(CHOSEN_KEY, id);
+    else session()?.removeItem(CHOSEN_KEY);
+  } catch {
+    /* private mode: the picker simply shows again */
+  }
+};
+/** A phone or tablet: no browser extension, so a wallet means the wallet app's own browser. */
+const touchDevice = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
 const now = () => Math.floor(Date.now() / 1000);
 const time = (unix: number) => new Date(unix * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 export default function CoffeeWalletPay({ page, address, head, tail, amount }: { page: CoffeePage; address: string; head: string; tail: string; amount: string }) {
-  const t = useT();
+  const { t, locale } = useI18n();
+  const wt = useMemo(() => lazyT(walletPayMessages, locale), [locale]);
   const id = useId();
   const [checked, setChecked] = useState(false);
   const [ackUnknown, setAckUnknown] = useState(false);
@@ -58,6 +84,18 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
   });
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const abort = useRef<AbortController | null>(null);
+  /** The provider this payment uses, picked once in prepare(): the signature goes to the same wallet. */
+  const provider = useRef<Eip1193 | null>(null);
+  /** Wallets that announced themselves on load (null until asked): for the phone note and "another wallet". */
+  const [found, setFound] = useState<WalletOption[] | null>(null);
+  const [chosen, setChosen] = useState<string | null>(() => recalled());
+  useEffect(() => {
+    let live = true;
+    discoverWallets().then((w) => live && setFound(w), () => live && setFound([]));
+    return () => {
+      live = false;
+    };
+  }, []);
   const reviewHeading = useRef<HTMLHeadingElement | null>(null);
   const why = useDisclosure();
   useEffect(() => () => abort.current?.abort(), []);
@@ -89,6 +127,14 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
     if (phase.k === 'review') reviewHeading.current?.focus();
   }, [phase.k]);
 
+  /** "A tip to {name} ({head}…{tail})": the lock is one per browser, so another creator's page says whose tip holds it. */
+  const named = (p: PendingTip | null) => (p?.name && p.head && p.tail ? { name: p.name, head: p.head, tail: p.tail } : null);
+  const lockedText = () => {
+    const s = store();
+    const who = named(s ? readPending(s) : pending);
+    return who ? wt('cof.wp.lockedFor', who) : t('cof.w.err.locked');
+  };
+
   const save = (p: PendingTip) => {
     const s = store();
     if (s) writePending(s, p);
@@ -110,7 +156,7 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
       if (e.code === 'unreachable') return t('cof.w.why.unreachable');
       if (e.code === 'noWallet') return t('cof.w.noWallet');
       if (e.code === 'short') return t('cof.w.err.short', { amount, symbol, chain });
-      if (e.code === 'locked') return t('cof.w.err.locked');
+      if (e.code === 'locked') return lockedText();
       if (e.code === 'timeout') return t('cof.w.err.timeout');
       if (e.code === 'paused') return t('cof.w.why.paused');
       if (e.code === 'adapterUnreadable') return t('cof.w.why.adapterUnreadable');
@@ -140,18 +186,32 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
   const signedError = (e: unknown, deadline: number, wallet: string): Phase => ({ k: 'error', text: t('cof.w.err.signed', { reason: reason(e), time: time(deadline) }), wallet });
 
   /** Everything up to the review: nothing here can move tokens but the exact approval the wallet shows. */
-  async function prepare() {
+  async function prepare(picked?: WalletOption) {
     if (!pins || !amt?.ok || !checked || lock !== 'free' || (unknownLast && !ackUnknown)) return;
-    const w = injectedWallet();
-    if (!w) return setPhase({ k: 'error', text: t('cof.w.noWallet') });
     abort.current?.abort();
     const ctl = (abort.current = new AbortController());
     try {
       setPhase({ k: 'busy', step: 'connect' });
+      let w: Eip1193;
+      if (picked) {
+        w = picked.provider;
+        remember(picked.id);
+        setChosen(picked.id);
+      } else {
+        // Asked again at each start: a wallet may have been installed or unlocked since the page loaded.
+        const announced = await discoverWallets();
+        if (ctl.signal.aborted) return;
+        setFound(announced);
+        const choice = chooseWallet(announced, injectedWallet(), recalled());
+        if (choice.k === 'none') return setPhase({ k: 'error', text: t('cof.w.noWallet') });
+        if (choice.k === 'pick') return setPhase({ k: 'pick', wallets: choice.wallets });
+        w = choice.wallet.provider;
+      }
+      provider.current = w;
       const wallet = await connect(w);
       if ((await chainIdOf(w)) !== pins.chain.chainId) {
         setPhase({ k: 'busy', step: 'chain' });
-        await switchChain(w, pins.chain.chainId);
+        await switchChain(w, pins.chain, () => setPhase({ k: 'busy', step: 'addChain' }));
       }
       setPhase({ k: 'busy', step: 'config' });
       const cfg = checkConfig(await fetchConfig(), pins);
@@ -184,14 +244,15 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
     if (!pins || !amt?.ok || amt.units !== prep.units || prep.deadline - now() < PERMIT_SECONDS - 300) return setPhase({ k: 'error', text: t('cof.w.err.stale') });
     const s = store();
     if (!s) return setPhase({ k: 'error', text: t('cof.w.err.storage') });
-    const w = injectedWallet();
+    // The wallet the review was prepared with: never another provider for the signature.
+    const w = provider.current;
     if (!w) return setPhase({ k: 'error', text: t('cof.w.noWallet') });
     const ctl = (abort.current = new AbortController());
     let record: PendingTip;
     try {
       record = await sendTip(
         { w, store: s, now, submit: submitTip, onStep: (step) => setPhase({ k: 'busy', step }) },
-        { pins, token: page.token, tip: { wallet: prep.wallet, network: prep.network, units: prep.units, deadline: prep.deadline, nonce: prep.nonce, root: prep.draft.root, finish: (permit) => wireBody(prep.draft.finish(permit) as unknown as WireParameters) } },
+        { pins, token: page.token, tip: { wallet: prep.wallet, network: prep.network, units: prep.units, deadline: prep.deadline, nonce: prep.nonce, root: prep.draft.root, recipient: { head, tail, name: page.name }, finish: (permit) => wireBody(prep.draft.finish(permit) as unknown as WireParameters) } },
       );
     } catch (e) {
       reload();
@@ -245,6 +306,7 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
     switch (p.step) {
       case 'approve': return t('cof.w.step.approve', { amount, symbol });
       case 'chain': return t('cof.w.step.chain', { chain });
+      case 'addChain': return wt('cof.wp.step.addChain', { chain: pins?.chain.addChain.chainName ?? chain });
       case 'watch': return t('cof.w.step.watch', { status: p.status ?? '…' });
       case 'connect': return t('cof.w.step.connect');
       case 'config': return t('cof.w.step.config');
@@ -254,6 +316,12 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
     }
   };
   const net = chain || page.token;
+  /** Gnoma's own page for a settlement: a bare transaction hash is one of the ids /tx/:id takes (the composite id needs a log index). Absolute, so the IPFS copy links to it too. */
+  const gnomaTxUrl = (hash: string) => `https://exploreanoma.com/tx/${hash.toLowerCase()}`;
+  const who = named(pending);
+  const lastHere = pending?.status === 'completed' && !!pending.txHash && sameRecipient(pending, head, tail);
+  const noWalletHere = found !== null && found.length === 0 && !injectedWallet();
+  const startable = phase.k === 'idle' || phase.k === 'error';
 
   return (
     <section aria-labelledby={`${id}-title`} className="slip-container min-w-0 rounded-xl border border-slip-line bg-surface shadow-card">
@@ -290,13 +358,13 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
           ) : lock === 'resume' ? (
             <Notice tone="warning">
               <div className="space-y-2">
-                <p>{t('cof.w.resume')}</p>
+                <p>{who ? wt('cof.wp.resumeFor', who) : t('cof.w.resume')}</p>
                 {(phase.k === 'idle' || phase.k === 'error') && <button type="button" onClick={resume} className="cbtn cbtn-line">{t('cof.w.resumeBtn')}</button>}
                 {pending && <div>{walletLink(pending.wallet)}</div>}
               </div>
             </Notice>
           ) : lock === 'wait' && pending ? (
-            <Notice tone="info">{t('cof.w.wait', { time: time(pending.deadline) })}</Notice>
+            <Notice tone="info">{who ? wt('cof.wp.waitFor', { ...who, time: time(pending.deadline) }) : t('cof.w.wait', { time: time(pending.deadline) })}</Notice>
           ) : !amt?.ok ? (
             <Notice tone="info">{amt?.reason === 'overCap' ? t('cof.w.overCap', { max: MAX_TIP, symbol }) : t('cof.w.notOffered', { name: page.name })}</Notice>
           ) : (
@@ -315,11 +383,20 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
                   <Fingerprint head={head} tail={tail} />
                 </div>
               </div>
-              <CheckRow checked={checked} disabled={busy || phase.k === 'review'} onChange={setChecked} describedBy={`${id}-fp`}>{t('cof.w.confirm', { name: page.name })}</CheckRow>
-              {(phase.k === 'idle' || phase.k === 'error') && (
+              <CheckRow checked={checked} disabled={busy || phase.k === 'review' || phase.k === 'pick'} onChange={setChecked} describedBy={`${id}-fp`}>{t('cof.w.confirm', { name: page.name })}</CheckRow>
+              {startable && (
+                <ul className="space-y-2 text-[13px] leading-5 text-fg-2">
+                  {pins && <Note icon={<Flame className="size-4" />}>{wt('cof.wp.gas', { gas: pins.chain.addChain.nativeCurrency.symbol })}</Note>}
+                  {noWalletHere && touchDevice() && <Note icon={<Smartphone className="size-4" />}>{wt('cof.wp.phone')}</Note>}
+                </ul>
+              )}
+              {startable && (
                 <button type="button" disabled={!checked || (unknownLast && !ackUnknown)} onClick={() => void prepare()} className="cbtn cbtn-ink w-full">
                   <Wallet aria-hidden className="size-[18px] shrink-0" /> {t('cof.w.connect', { amount, symbol })}
                 </button>
+              )}
+              {startable && chosen && (found?.length ?? 0) > 1 && (
+                <button type="button" onClick={() => { remember(null); setChosen(null); }} className="clink min-h-11 text-[13px] leading-5">{wt('cof.wp.otherWallet')}</button>
               )}
             </>
           )}
@@ -328,6 +405,16 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
             <p role="status" aria-live="polite" className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-3 rounded-lg bg-surface-2 p-3.5 text-[15px] leading-[22px] text-fg">
               <Loader2 aria-hidden className="mt-0.5 size-[18px] animate-spin text-fg-2" /> <span className="min-w-0">{stepText(phase)}</span>
             </p>
+          )}
+          {phase.k === 'pick' && (
+            <WalletPicker
+              title={wt('cof.wp.pickTitle')}
+              lead={wt('cof.wp.pickLead')}
+              cancel={t('cof.w.cancel')}
+              wallets={phase.wallets}
+              onPick={(w) => void prepare(w)}
+              onCancel={() => setPhase({ k: 'idle' })}
+            />
           )}
           {phase.k === 'review' && pins && (
             <div role="region" aria-labelledby={`${id}-review`} className="rise rounded-lg border border-field-line bg-surface">
@@ -350,9 +437,12 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
               <div className="min-w-0 space-y-1">
                 <p className="text-[15px] font-semibold leading-[22px] text-fg">{t('cof.w.done', { name: page.name })}</p>
                 {phase.txHash && (
-                  <ExtLink href={txUrl(phase.txHash)}>
-                    <span className="mono">{phase.txHash.slice(0, 10)}…{phase.txHash.slice(-8)}</span> {t('cof.w.tx')}
-                  </ExtLink>
+                  <div className="flex flex-wrap gap-x-5">
+                    <ExtLink href={txUrl(phase.txHash)}>
+                      <span className="mono">{phase.txHash.slice(0, 10)}…{phase.txHash.slice(-8)}</span> {t('cof.w.tx')}
+                    </ExtLink>
+                    <ExtLink href={gnomaTxUrl(phase.txHash)}>{wt('cof.wp.gnomaTx')}</ExtLink>
+                  </div>
                 )}
               </div>
             </div>
@@ -363,7 +453,8 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
               {phase.wallet && lock !== 'resume' && !unknownLast && <div>{walletLink(phase.wallet)}</div>}
             </div>
           )}
-          {pending?.status === 'completed' && pending.txHash && phase.k !== 'done' && (
+          {/* Only on the page the last tip was for: another creator's page does not show it. */}
+          {lastHere && pending?.txHash && phase.k !== 'done' && (
             <p className="text-[15px] leading-[22px] text-fg-2">
               {t('cof.w.last')}{' '}
               <a href={txUrl(pending.txHash)} target="_blank" rel="noopener noreferrer" className="clink mono">{pending.txHash.slice(0, 10)}…</a>
@@ -382,6 +473,43 @@ function Fact({ icon, children }: { icon: ReactNode; children: ReactNode }) {
       <span aria-hidden className="mt-0.5">{icon}</span>
       <span className="min-w-0">{children}</span>
     </li>
+  );
+}
+
+/** A short note before Connect: a 16 px icon and a line of 13 px text. */
+function Note({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <li className="grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5">
+      <span aria-hidden className="mt-0.5 text-fg-3">{icon}</span>
+      <span className="min-w-0">{children}</span>
+    </li>
+  );
+}
+
+/**
+ * Several wallets announced themselves (EIP-6963): one button each, with the wallet's name as text and
+ * its icon only when it is a data:image/ URI (discover.ts safeIcon), else a generic one.
+ */
+function WalletPicker({ title, lead, cancel, wallets, onPick, onCancel }: { title: string; lead: string; cancel: string; wallets: WalletOption[]; onPick: (w: WalletOption) => void; onCancel: () => void }) {
+  const heading = useRef<HTMLHeadingElement | null>(null);
+  const hid = useId();
+  useEffect(() => heading.current?.focus(), []);
+  return (
+    <div role="region" aria-labelledby={hid} className="rise rounded-lg border border-field-line bg-surface p-4">
+      <h3 id={hid} ref={heading} tabIndex={-1} className="text-[15px] font-semibold leading-[22px] text-fg outline-none">{title}</h3>
+      <p className="mt-1 text-[13px] leading-5 text-fg-2">{lead}</p>
+      <ul className="mt-3 grid gap-2">
+        {wallets.map((w) => (
+          <li key={w.id}>
+            <button type="button" onClick={() => onPick(w)} data-wallet-option={w.id} className="flex min-h-12 w-full items-center gap-3 rounded-lg border border-field-line bg-surface px-3 text-left text-[15px] leading-[22px] text-fg transition hover:border-fg">
+              {w.icon ? <img src={w.icon} alt="" width={24} height={24} className="size-6 shrink-0 rounded" /> : <Wallet aria-hidden className="size-6 shrink-0 text-fg-2" />}
+              <span className="min-w-0 truncate">{w.name}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" onClick={onCancel} className="cbtn cbtn-ghost mt-2 w-full">{cancel}</button>
+    </div>
   );
 }
 

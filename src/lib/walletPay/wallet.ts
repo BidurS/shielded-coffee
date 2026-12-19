@@ -9,8 +9,8 @@
 import { getAddress } from 'viem';
 import { ANOMAPAY_BACKEND } from '../../../shared/anomapay';
 import {
-  adapterState, erc20, PA_CALLS, pendingState, permit2Data, permitTypedData, readPending, readRequestId, readResult, readUint, watchGivesUp, writePending, clearPending,
-  type AdapterState, type KeyValue, type PendingTip, type TipPins, type TipResult,
+  adapterState, addChainParams, erc20, PA_CALLS, pendingName, pendingState, permit2Data, permitTypedData, readPending, readRequestId, readResult, readUint, watchGivesUp, writePending, clearPending,
+  type AdapterState, type ChainPin, type KeyValue, type PendingTip, type TipPins, type TipResult,
 } from '../../../shared/walletpay';
 
 export interface Eip1193 {
@@ -42,6 +42,16 @@ export class WalletError extends Error {
 export const messageOf = (e: unknown): string =>
   e instanceof Error ? e.message : typeof (e as { message?: unknown })?.message === 'string' ? (e as { message: string }).message : String(e);
 
+/**
+ * "This wallet does not know the chain": EIP-1193 4902, or (MetaMask Mobile and some others) an
+ * internal error -32603 that carries the 4902 inside, in data.originalError.
+ */
+export function unknownChainError(e: unknown): boolean {
+  const err = e as { code?: unknown; data?: { originalError?: { code?: unknown } } } | null;
+  if (err?.code === 4902) return true;
+  return err?.code === -32603 && err.data?.originalError?.code === 4902;
+}
+
 async function ask(w: Eip1193, method: string, params?: unknown[]): Promise<unknown> {
   try {
     return await w.request({ method, params });
@@ -49,7 +59,7 @@ async function ask(w: Eip1193, method: string, params?: unknown[]): Promise<unkn
     const code = (e as { code?: number })?.code;
     // EIP-1193 4001: the user said no; 4902: the wallet does not know the chain; -32002: a request is already open in the wallet.
     if (code === 4001) throw new WalletError('rejected');
-    if (code === 4902) throw new WalletError('unknownChain');
+    if (unknownChainError(e)) throw new WalletError('unknownChain');
     if (code === -32002) throw new WalletError('walletBusy');
     throw new WalletError('refused', messageOf(e).slice(0, 200));
   }
@@ -70,10 +80,24 @@ export async function connect(w: Eip1193): Promise<string> {
 
 export const chainIdOf = async (w: Eip1193): Promise<number> => Number(BigInt(String(await ask(w, 'eth_chainId'))));
 
-/** Asks the wallet to switch to the tip's chain; the supporter may refuse. A chain the wallet lacks is the supporter's to add. */
-export async function switchChain(w: Eip1193, chainId: number): Promise<void> {
-  await ask(w, 'wallet_switchEthereumChain', [{ chainId: `0x${chainId.toString(16)}` }]);
-  if ((await chainIdOf(w)) !== chainId) throw new WalletError('wrongChain');
+/**
+ * Asks the wallet to switch to the tip's chain; the supporter may refuse. When the wallet does not
+ * know the chain, it is asked to add it (wallet_addEthereumChain, EIP-3085, from the pins:
+ * addChainParams) and the switch is tried once more; the supporter sees and may refuse both. A
+ * refusal is 'rejected'; a wallet that still lacks the chain after that is 'unknownChain'.
+ */
+export async function switchChain(w: Eip1193, chain: Pick<ChainPin, 'chainId' | 'explorer' | 'addChain'>, onAdd?: () => void): Promise<void> {
+  const target = [{ chainId: `0x${chain.chainId.toString(16)}` }];
+  try {
+    await ask(w, 'wallet_switchEthereumChain', target);
+  } catch (e) {
+    if (!(e instanceof WalletError && e.code === 'unknownChain')) throw e;
+    onAdd?.();
+    await ask(w, 'wallet_addEthereumChain', [addChainParams(chain)]);
+    // Some wallets switch as they add; asking again is harmless, and says whether the chain is there now.
+    await ask(w, 'wallet_switchEthereumChain', target);
+  }
+  if ((await chainIdOf(w)) !== chain.chainId) throw new WalletError('wrongChain');
 }
 
 const call = async (w: Eip1193, to: string, data: string | null): Promise<bigint> => {
@@ -152,6 +176,8 @@ export interface SendTip {
   nonce: Uint8Array;
   /** the action tree root the signature binds */
   root: string;
+  /** who the tip is for, kept with the lock so another creator's page can say whose tip is in progress */
+  recipient?: { head: string; tail: string; name: string };
   /** the request with the signed permit in, re-checked (TipDraft.finish then wireBody) */
   finish(permit: { nonce: string; deadline: number; signature: string }): string;
 }
@@ -175,6 +201,10 @@ export async function sendTip(
   const { pins, tip } = o;
   if (pendingState(readPending(store), d.now()) !== 'free') throw new TipSendError(new WalletError('locked'), false);
   let record: PendingTip = { wallet: tip.wallet, chainId: pins.chain.chainId, token: o.token, units: tip.units.toString(), nonce: '', deadline: tip.deadline };
+  if (tip.recipient) {
+    const name = pendingName(tip.recipient.name);
+    record = { ...record, head: tip.recipient.head, tail: tip.recipient.tail, ...(name ? { name } : {}) };
+  }
   let signed = false;
   try {
     if ((await connect(w)).toLowerCase() !== tip.wallet.toLowerCase()) throw new WalletError('refused', 'wallet changed');

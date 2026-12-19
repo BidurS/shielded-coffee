@@ -21,7 +21,6 @@ const NO_REACH: AnomaPayReach = { state: 'ok', tokens: FALLBACK_TOKENS.map((x) =
 /** Pay with your wallet (beta): its own chunk, and the AnomaPay SDK a further one loaded on its first click. */
 const CoffeeWalletPay = lazy(() => import('@/pages/CoffeeWalletPay'));
 
-
 /**
  * The tip page: who it is for, then the slip (amount, the recipient check, Pay). Everything about
  * where the money goes (fingerprint, full address, copy, pay and send links) comes from one checked
@@ -29,7 +28,7 @@ const CoffeeWalletPay = lazy(() => import('@/pages/CoffeeWalletPay'));
  * AnomaPay, links inert, no sticky bar or hand-off. `walletPay` adds the wallet-pay beta below the
  * slip (never in the preview), built from the same checked address.
  */
-export function Tip({ page, preview, onPreviewPay, placeholder, walletPay }: { page: Page; preview?: boolean; onPreviewPay?: () => void; /** the builder's stand-in name, drawn faint */ placeholder?: boolean; walletPay?: boolean }) {
+export function Tip({ page, preview, onPreviewPay, placeholder, walletPay, ens }: { page: Page; preview?: boolean; onPreviewPay?: () => void; /** the builder's stand-in name, drawn faint */ placeholder?: boolean; walletPay?: boolean; /** an ENS name's page: the address came from this name's anomapay record */ ens?: string }) {
   const t = useT();
   const live = useAnomaPay(!preview);
   const reach = preview ? NO_REACH : live;
@@ -94,7 +93,7 @@ export function Tip({ page, preview, onPreviewPay, placeholder, walletPay }: { p
     <div className="@container">
       <div className="gutter mx-auto grid max-w-[560px] gap-5 pb-6 pt-3 @min-[640px]:pt-8 @5xl:max-w-[1040px] @5xl:grid-cols-[minmax(0,1fr)_480px] @5xl:grid-rows-[auto_auto_1fr] @5xl:gap-x-14 @5xl:gap-y-10 @5xl:pt-16">
         <div className="min-w-0 @5xl:col-start-1 @5xl:row-start-1">
-          <CreatorHeader name={page.name} note={page.note} placeholder={placeholder} heading={!preview} />
+          <CreatorHeader name={page.name} note={page.note} placeholder={placeholder} heading={!preview} ens={ens} />
         </div>
         {/* The wallet panel is tall, so the column stops being sticky while it shows. */}
         <div className={`min-w-0 space-y-5 self-start @5xl:col-start-2 @5xl:row-span-3 @5xl:row-start-1 ${withWallet ? '' : '@5xl:sticky @5xl:top-6'}`}>

@@ -1,5 +1,5 @@
 import { Download, ExternalLink, QrCode, Share2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { COFFEE_WEB_ORIGIN, coffeeLinks, encodeCoffeePageCompact, type CoffeePage, type TipTarget } from '@shared/anomapay';
 import { coffeeEnsLink, coffeeShortLink, type CoffeeEnsAnswer, type LinkStyle } from '@shared/coffee-links';
@@ -17,6 +17,9 @@ import { HASH_ROUTER } from '@/i18n/boot';
 import { DisclosureButton, Reveal } from './Disclosure';
 import { EnsLinkPanel, LinkStylePicker, ShortLinkPanel } from './LinkStyle';
 import { API_ELSEWHERE } from '@/lib/coffee-links';
+
+// Builder only, and only once a link exists: its platform marks and four languages of words stay out of the tip page's chunk.
+const BioLinks = lazy(() => import('./BioLinks'));
 
 const symbolOf = (token: string) => (token.split(':')[1] ?? token).toUpperCase();
 
@@ -87,10 +90,23 @@ export function ShareBlock({ page, payload, target, lang, copyRef, onLink }: {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+  // "Use short code" from a bio card: select it in the picker above, bring the picker into view and focus the chosen style.
+  const picker = useRef<HTMLDivElement>(null);
+  const switchStyle = (s: LinkStyle) => {
+    setStyle(s);
+    requestAnimationFrame(() => {
+      const el = picker.current;
+      if (!el) return;
+      el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      el.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus({ preventScroll: true });
+    });
+  };
   const B = (c: React.ReactNode) => <strong className="mono whitespace-nowrap font-semibold text-fg">{c}</strong>;
   return (
     <div className="space-y-4">
-      <LinkStylePicker value={style} onChange={setStyle} />
+      <div ref={picker} className="scroll-mt-20">
+        <LinkStylePicker value={style} onChange={setStyle} />
+      </div>
       {style === 'ens' && <EnsLinkPanel address={target.address} token={page.token} amounts={page.amounts} onAnswer={setEns} />}
       {style === 'short' && <ShortLinkPanel payload={compact} lang={lang} onCode={setCode} />}
       <div ref={copyRef}>
@@ -143,6 +159,10 @@ export function ShareBlock({ page, payload, target, lang, copyRef, onLink }: {
         </p>
         <CopyControl text={publishText} what={t('cof.copyWhat.text')} label={t('cof.b.copyText')} className="mt-3" onFail={() => selectText(quote.current)} />
       </section>
+
+      <Suspense fallback={null}>
+        <BioLinks link={chosen} style={style} head={target.head} tail={target.tail} onStyle={switchStyle} />
+      </Suspense>
 
       <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1 text-[15px] leading-[22px] text-fg">
         <input type="checkbox" checked={tested} onChange={(e) => setTested(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-[var(--fg)]" />

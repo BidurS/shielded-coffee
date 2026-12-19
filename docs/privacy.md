@@ -36,6 +36,19 @@ The supporter's EVM wallet signs a Permit2 transfer on BNB Chain. The wallet add
 amount moved into AnomaPay are public on chain. What happens inside AnomaPay afterwards, including
 that it landed in the creator's balance, is shielded.
 
+While a tip is in flight, the page keeps one record in the payer's browser `localStorage` (never
+sent anywhere): the wallet, chain, token, amount, permit nonce and deadline, AnomaPay's request id
+and final status, and, since December 2026, who the tip is for: the first and last 10 characters of
+the creator's Pay Address (the fingerprint ends) and the page's name, at most 40 characters. It is
+stored only in the payer's browser, so the lock can say whose tip is in progress and "Your last
+wallet tip" shows only on that creator's page. Clearing the site's data removes it. The wallet
+chosen in the picker (its EIP-6963 id, such as `io.metamask`) is kept in `sessionStorage` for the
+visit only.
+
+When the payer has more than one wallet extension, the page asks them to announce themselves
+(EIP-6963); this prompts nothing in any wallet. After a tip, the **View on Gnoma Explorer** link
+opens the settlement on exploreanoma.com only if the payer clicks it.
+
 ## Telegram bot
 
 Keeps the Telegram user id, last-seen username and Pay Address of people who used `/setpay`, until

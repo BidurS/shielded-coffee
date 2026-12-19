@@ -1,8 +1,11 @@
-import { Info } from 'lucide-react';
+import { AtSign, Info } from 'lucide-react';
+import { useMemo } from 'react';
 import { markLetter } from '@/lib/coffee';
 import { cx } from '@/lib/cx';
 import { useDisclosure } from '@/lib/disclosure';
-import { useT } from '@/i18n/context';
+import { useI18n } from '@/i18n/context';
+import { lazyT } from '@/i18n/lazy';
+import { coffeeMessages } from '@/i18n/lazy/coffee';
 import { Reveal } from './Disclosure';
 
 /** The creator's mark: an ink square with the name's first letter and one accent square, like Gnoma's own logo. Never an image. */
@@ -28,11 +31,14 @@ export function CreatorMark({ name, size = 'md', className }: { name: string; si
 /**
  * Who the tip is for, as the link's maker typed it: the mark, "Tip {name} privately", a visible
  * "Name not verified" tag that opens its reason in place, and the note. All of it is text from the
- * link, escaped by React; none of it is ever read as HTML.
+ * link, escaped by React; none of it is ever read as HTML. On an ENS name's page (`ens`) the tag
+ * says instead that the address comes from that name's ENS record, and what that does and does not
+ * prove: only the name's owner can set the record, which says nothing about who the person is.
  */
-export function CreatorHeader({ name, note, placeholder, heading = true }: { name: string; note?: string; placeholder?: boolean; /** false in the builder's preview, where the page's own heading is the builder's */ heading?: boolean }) {
+export function CreatorHeader({ name, note, placeholder, heading = true, ens }: { name: string; note?: string; placeholder?: boolean; /** false in the builder's preview, where the page's own heading is the builder's */ heading?: boolean; /** the ENS name whose anomapay record gave the address (/coffee/<name>.eth) */ ens?: string }) {
   const H = heading ? 'h1' : 'p';
-  const t = useT();
+  const { t, locale } = useI18n();
+  const ct = useMemo(() => lazyT(coffeeMessages, locale), [locale]);
   const d = useDisclosure();
   return (
     <div className="min-w-0">
@@ -43,12 +49,13 @@ export function CreatorHeader({ name, note, placeholder, heading = true }: { nam
             {t('cof.p.title', { name })}
           </H>
           <button {...d.button} className="tap mt-1.5 inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-full border border-line-strong px-2.5 py-0.5 text-left text-[13px] leading-5 text-fg-2 transition hover:border-field-line hover:text-fg">
-            <Info aria-hidden className="size-3.5 shrink-0" /> {t('cof.p.unverifiedTag')}
+            {ens ? <AtSign aria-hidden className="size-3.5 shrink-0" /> : <Info aria-hidden className="size-3.5 shrink-0" />}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{ens ? ct('cof.ens.badge', { name: ens }) : t('cof.p.unverifiedTag')}</span>
           </button>
         </div>
       </div>
       <Reveal {...d.panel} className="pt-3">
-        <p className="max-w-[60ch] rounded-lg bg-surface-2 px-3.5 py-3 text-[13px] leading-5 text-fg-2">{t('cof.p.unverified')}</p>
+        <p className="max-w-[60ch] rounded-lg bg-surface-2 px-3.5 py-3 text-[13px] leading-5 text-fg-2">{ens ? ct('cof.ens.badgeWhy', { name: ens }) : t('cof.p.unverified')}</p>
       </Reveal>
       {note && <p className="mt-3 max-w-[60ch] whitespace-pre-wrap break-words text-[15px] leading-[22px] text-fg-2 @5xl:mt-5 @5xl:text-[17px] @5xl:leading-[26px]">{note}</p>}
     </div>

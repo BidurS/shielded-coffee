@@ -25,6 +25,8 @@ import { amountProblem, middleTruncate } from '@/lib/coffee';
 import { cx } from '@/lib/cx';
 import { useTitle } from '@/lib/hooks';
 import { useI18n, useT } from '@/i18n/context';
+import { lazyT } from '@/i18n/lazy';
+import { coffeeMessages } from '@/i18n/lazy/coffee';
 import { Trans } from '@/i18n/Trans';
 
 /**
@@ -64,6 +66,7 @@ function useNoindex() {
 
 export function CoffeeBuilder() {
   const { t, locale } = useI18n();
+  const ct = useMemo(() => lazyT(coffeeMessages, locale), [locale]);
   useTitle(t('cof.b.h1'));
   useNoindex();
   const reach = useAnomaPay();
@@ -260,6 +263,8 @@ export function CoffeeBuilder() {
             <div id="cof-amounts-msg">
               {amountsBad && <p role="alert" className="mt-2 flex items-start gap-1.5 text-[13px] leading-5 text-critical-fg"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" /> {t('cof.b.amountBad')}</p>}
             </div>
+            {/* Deposits into the pool are public (amount and sender); a round amount is one of many. */}
+            <p className="mt-2 text-[13px] leading-5 text-fg-3">{ct('cof.b.roundHint')}</p>
           </fieldset>
           {textBad && <p role="alert" className="text-[13px] leading-5 text-critical-fg">{t('cof.b.textBad')}</p>}
         </div>
@@ -481,7 +486,7 @@ export function CoffeeEnsPage() {
   useEffect(() => {
     document.title = page ? t('cof.p.docTitle', { name: page.name }) : t('cof.title');
   }, [page, t]);
-  if (page) return <Tip page={page} walletPay={walletPayRequested(search)} />;
+  if (page) return <Tip page={page} walletPay={walletPayRequested(search)} ens={name} />;
   const make = <div className="mt-4"><Link to="/labs/coffee" className="cbtn cbtn-ink">{t('cof.shell.make')}</Link></div>;
   if (valid && !result) {
     return (

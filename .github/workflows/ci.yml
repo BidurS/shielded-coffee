@@ -24,6 +24,6 @@ jobs:
       - run: npm run build          # type-check, vite build, scripts/check-dist.mjs
       - run: npm run build:ipfs
       - name: Tests that read the built files
-        run: npx vitest run tests/csp.test.ts tests/verify-live.test.ts
+        run: npx vitest run tests/csp.test.ts tests/verify-live.test.ts tests/coffee-bios.test.ts
       - name: pay-mcp package builds
         run: npm --prefix integrations/pay-mcp run build && npx vitest run tests/pay-mcp.test.ts

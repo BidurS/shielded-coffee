@@ -29,6 +29,14 @@ IBM Plex Sans and IBM Plex Mono, SIL Open Font License 1.1 (https://openfontlice
 from the @fontsource-variable/ibm-plex-sans and @fontsource/ibm-plex-mono packages and served from
 the site itself (src/fonts.css): no request goes to a font host.
 
+## Platform marks
+
+`src/lib/platform-icons.ts` holds twelve single-path platform marks (X, Farcaster, Telegram, GitHub,
+YouTube, Instagram, TikTok, Bluesky, Discord, Twitch, Linktree, Mastodon) copied unchanged from
+Simple Icons 16.41.0 (https://simpleicons.org). The drawings are CC0-1.0; the marks themselves are
+their owners' trademarks. They are shown small, in one solid colour, next to the platform's name,
+only to say where a link goes, never to suggest endorsement.
+
 ## Names
 
 AnomaPay, Anoma, BNB Chain, Telegram and other names are their owners' marks, used only to say what

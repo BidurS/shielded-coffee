@@ -62,6 +62,13 @@ sequenceDiagram
 - **Three pages:** the builder (`/`, `/labs/coffee`), the tip page (`/coffee#…`, or
   `/coffee/<name>.eth` for an ENS name link) and a sandboxed button for other sites
   (`/embed/coffee?…#…`, iframe or plain link).
+- **Put it in your bios.** After the link is made, the builder offers a ready line for 13 places
+  creators post (X, Farcaster, Telegram, GitHub, YouTube, Instagram, TikTok, Bluesky, Discord,
+  Twitch, Linktree, Mastodon, LinkedIn): the link and the 10 + 10 fingerprint, cut to fit that
+  platform's bio limit as it counts it, or the fingerprint alone where bio links cannot be clicked.
+  It suggests a shorter link style when yours does not fit, and gives GitHub a `.github/FUNDING.yml`
+  for a Sponsor button. The builder also notes that round amounts (1, 3, 5) blend in with other
+  payments.
 - **Four languages:** English, 中文, 한국어, Tiếng Việt (`/zh`, `/ko`, `/vi`), every string, checked by
   tests for missing keys, placeholders and untranslated text.
 - **Sign-in caveat.** anomapay.app forgets a payment request when it has to ask for a sign-in first.
@@ -105,7 +112,9 @@ ENS name. Set it up once in the current ENS app (names on ENS v2 included):
 
 In the builder, choose **ENS name link**, type the name and press **Check record**: the link is only
 made when the record is the Pay Address you pasted. Supporters should still compare the 10 + 10
-fingerprint with the one you post.
+fingerprint with the one you post. On `/coffee/<name>.eth` the tip page says "Address from
+<name>'s ENS record" instead of "Name not verified": only the name's owner can set the record, which
+still says nothing about who the person is.
 
 Keep in mind:
 
@@ -138,6 +147,22 @@ routes, and are pinned by tests.
     (from Anoma's published deployments) and cross-checked with AnomaPay's configuration; the keys
     sent to AnomaPay are compared byte for byte with the Pay Address the page shows.
 
+  Polish since the first release:
+  - **Wallet picker.** With several browser wallets installed, the page lists them (EIP-6963) and
+    pays from the one picked (remembered for the visit, with "Pay from another wallet"); with none
+    announced it uses `window.ethereum`. A wallet's name is shown as text, its icon only when it
+    is a `data:image/` URI.
+  - **BNB Chain added for you.** A wallet that does not know BNB Chain (error 4902, also when
+    wrapped in -32603) is asked to add it (`wallet_addEthereumChain`, from the pinned chain id,
+    explorer and a public RPC), then to switch; the supporter approves or refuses both.
+  - **Clear notes before Connect:** a little BNB is needed for gas (the approval only); on a phone
+    with no wallet, open the link in the wallet app's browser or use AnomaPay.
+  - **Whose tip is in progress.** The one-signature-per-browser lock now names the creator and the
+    fingerprint ends it is for, and "Your last wallet tip" shows only on that creator's page.
+  - **After a tip,** next to the BscScan link, **View on Gnoma Explorer** opens
+    `https://exploreanoma.com/tx/<hash>` (Gnoma Explorer, the independent Anoma explorer; an
+    absolute link, so the IPFS copy uses it too).
+
 ## What is private, and what is not
 
 | | Private | Public or visible |
@@ -148,7 +173,7 @@ routes, and are pinned by tests.
 | Short code / ENS name link (optional styles) | the full and compact links store nothing | a short code stores the page on Gnoma's server; an ENS record is public and permanent, so anyone can see which Pay Address a name points to |
 | That a tip page was opened | no cookies, no analytics in this app, fonts served locally | the host sees a page load without the fragment (exploreanoma.com keeps an anonymous count by route); AnomaPay sees the token-list request |
 | Where a button is embedded | the page path and query of the embedding site | the button (iframe) sends the embedding site's origin as the referrer, and exploreanoma.com counts it |
-| Wallet pay (beta) | the recipient | the supporter's wallet address and the deposit amount are public on BNB Chain |
+| Wallet pay (beta) | the recipient (the in-progress record naming the creator stays in the payer's browser localStorage) | the supporter's wallet address and the deposit amount are public on BNB Chain |
 | Telegram bot | | keeps the creator's Telegram user id, username and Pay Address until `/forgetpay` |
 
 AnomaPay is not available in every region, and it screens addresses on its own servers (a refused
@@ -199,7 +224,8 @@ The tests cover the Pay Address, payment-request and tip-link formats (version 1
 version 2 round trips, and every way a version 2 payload can be cut or changed), the ENS and short
 link helpers, the tip page and builder
 markup rules, the button and its resize protocol, the CSP and the live check, all four languages,
-wallet-pay pins, caps and signing data, the integration guide (its example and both encoders are
+wallet-pay pins, caps and signing data, adding BNB Chain to a wallet, wallet discovery and the
+pending-tip record, the bio lines against every platform's limit, the integration guide (its example and both encoders are
 decoded by the site's own decoder), the Telegram `/tip` parsing and both MCP integrations. No test
 moves money; AnomaPay and the wallet are stubbed.
 

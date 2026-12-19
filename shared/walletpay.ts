@@ -76,6 +76,13 @@ export interface ChainPin {
   transferLogicVerifyingKey: string | null;
   /** Block explorer for the settlement link */
   explorer: string;
+  /**
+   * What wallet_addEthereumChain (EIP-3085) needs when the supporter's wallet lacks the chain: the
+   * wallet's own name for it, its gas token and one public RPC (the same one Gnoma Explorer's chain
+   * registry lists; tests/walletpay-polish.test.ts keeps a copy). chainId and the explorer come from
+   * the fields above (addChainParams), never a second copy.
+   */
+  addChain: { chainName: string; nativeCurrency: { name: string; symbol: string; decimals: number }; rpcUrl: string };
   /** by lower-case symbol */
   tokens: Record<string, TokenPin>;
 }
@@ -105,6 +112,7 @@ export const PINS: Record<string, ChainPin> = {
     forwarder: '0x4902fDf89CaA9F5957892367FE6ef2fa65Daa607',
     transferLogicVerifyingKey: 'bcab4a348e091a47923a602d09d79077ff8a31f227355c9acdf628b6900db9f3',
     explorer: 'https://bscscan.com',
+    addChain: { chainName: 'BNB Smart Chain', nativeCurrency: { name: 'BNB', symbol: 'BNB', decimals: 18 }, rpcUrl: 'https://bsc-dataseed.bnbchain.org' },
     tokens: {
       usdt: { address: '0x55d398326f99059fF775485246999027B3197955', decimals: 18 },
       usdc: { address: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d', decimals: 18 },
@@ -129,6 +137,15 @@ export function pinsFor(tokenId: string): PinsFor {
   if (!protocolAdapter || !forwarder || !transferLogicVerifyingKey || !token.address || token.decimals === null) return { ok: false, reason: 'notEnabled' };
   return { ok: true, pins: { chain: { ...chain, protocolAdapter, forwarder, transferLogicVerifyingKey }, token: { symbol, address: token.address, decimals: token.decimals } } };
 }
+
+/** The wallet_addEthereumChain (EIP-3085) parameter for a pinned chain: chainId and explorer from the pin itself. */
+export const addChainParams = (chain: Pick<ChainPin, 'chainId' | 'explorer' | 'addChain'>) => ({
+  chainId: `0x${chain.chainId.toString(16)}`,
+  chainName: chain.addChain.chainName,
+  nativeCurrency: { ...chain.addChain.nativeCurrency },
+  rpcUrls: [chain.addChain.rpcUrl],
+  blockExplorerUrls: [chain.explorer],
+});
 
 // ── Amount ──────────────────────────────────────────────────────────────────────────────────
 
@@ -509,6 +526,31 @@ export interface PendingTip {
   /** a final answer, once there is one; unknown: AnomaPay stopped answering about it */
   status?: 'completed' | 'failed' | 'unknown';
   txHash?: string;
+  /**
+   * Who the tip is for: the Pay Address fingerprint's two ends and the page's name (at most
+   * PENDING_NAME_MAX characters). Added 2026-12; older records lack them and still read. The lock
+   * itself stays global (one signature in flight per browser, whoever it is for): these only let
+   * another creator's page say whose tip is in progress, and keep "Your last wallet tip" to the
+   * page it was for.
+   */
+  head?: string;
+  tail?: string;
+  name?: string;
+}
+
+/** The most of a page's name a pending record keeps. */
+export const PENDING_NAME_MAX = 40;
+const FINGER_END = /^[0-9A-Za-z]{1,16}$/;
+/** A page's name as a pending record keeps it: control characters out, trimmed, at most PENDING_NAME_MAX characters. */
+export const pendingName = (name: string): string => shortText(name, PENDING_NAME_MAX);
+
+/** Text from elsewhere (a link, a wallet extension) cut to `max` characters: control characters out, trimmed. */
+export function shortText(text: string, max: number): string {
+  const kept = [...text].filter((c) => {
+    const n = c.codePointAt(0) ?? 0;
+    return n > 0x1f && (n < 0x7f || n > 0x9f);
+  });
+  return [...kept.join('').trim()].slice(0, max).join('');
 }
 
 export const PENDING_KEY = 'gnoma.walletpay.pending.v1';
@@ -523,11 +565,21 @@ export interface KeyValue {
 export function readPending(store: KeyValue): PendingTip | null {
   try {
     const raw = JSON.parse(store.getItem(PENDING_KEY) ?? 'null') as PendingTip | null;
-    return raw && typeof raw.nonce === 'string' && typeof raw.deadline === 'number' && typeof raw.wallet === 'string' ? raw : null;
+    if (!raw || typeof raw !== 'object' || typeof raw.nonce !== 'string' || typeof raw.deadline !== 'number' || typeof raw.wallet !== 'string') return null;
+    // The recipient fields are optional and only describe the record: a malformed one is dropped, never the lock.
+    const { head, tail, name, ...rest } = raw;
+    const out: PendingTip = rest;
+    if (typeof head === 'string' && typeof tail === 'string' && FINGER_END.test(head) && FINGER_END.test(tail)) Object.assign(out, { head, tail });
+    if (typeof name === 'string' && pendingName(name)) out.name = pendingName(name);
+    return out;
   } catch {
     return null;
   }
 }
+
+/** Is a pending (or last) tip for the page with this fingerprint? A record without one (written before 2026-12) is for no page. */
+export const sameRecipient = (p: Pick<PendingTip, 'head' | 'tail'> | null, head: string, tail: string): boolean =>
+  !!p?.head && !!p.tail && p.head === head && p.tail === tail;
 
 export const writePending = (store: KeyValue, p: PendingTip) => store.setItem(PENDING_KEY, JSON.stringify(p));
 export const clearPending = (store: KeyValue) => store.removeItem(PENDING_KEY);
