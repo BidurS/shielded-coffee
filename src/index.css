@@ -1,0 +1,1006 @@
+@import "tailwindcss";
+
+/*
+ * Gnoma design tokens, brand direction A · Signal: ink on paper, one cobalt signal colour,
+ * IBM Plex Sans for words and Plex Mono for hashes and figures. Components use roles (bg, surface, fg, line, accent, series-N),
+ * never raw hex, so every theme swaps in one place.
+ *
+ * Themes: light (default), dark, dim, contrast. "System" = no data-theme attribute,
+ * following the OS light/dark setting.
+ * Series slots are the validated categorical palette. Each theme's steps were checked
+ * against that theme's surface for CVD separation, normal-vision separation and
+ * 3:1 contrast.
+ */
+:root {
+  color-scheme: light;
+  --bg: #fafaf7;
+  --surface: #ffffff;
+  --surface-2: #f3f4f1;
+  --surface-3: #ebece8;
+  --line: #e3e4e0;
+  --line-strong: #cfd1cb;
+  --fg: #0e1116;
+  --fg-2: #4a5160;
+  --fg-3: #626977;
+  --accent: #1f4fd8;
+  --accent-soft: rgb(31 79 216 / 0.08);
+  --accent-fg: #ffffff;
+  --good: #0ca30c;
+  --good-fg: #006300;
+  --warning: #fab219;
+  --warning-fg: #8a5a00;
+  --critical: #d03b3b;
+  --critical-fg: #b42a2a;
+  --sim: #8a5a00;
+  --sim-soft: rgb(250 178 25 / 0.14);
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
+  --s5: #e87ba4; --s6: #008300; --s7: #4a3aa7; --s8: #e34948; --s-other: #a8a7a1;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 1px 1px rgb(0 0 0 / 0.02);
+  --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.06);
+  --shadow-lift: 0 4px 12px -4px rgb(0 0 0 / 0.14), 0 1px 2px rgb(0 0 0 / 0.06);
+  --focus-width: 2px;
+
+  /* Density */
+  --cell-py: 0.75rem;
+  --cell-px: 1rem;
+  --card-pad: 1.25rem;
+  --row-text: 13.5px;
+
+  /* Page gutters that respect notches and rounded corners (viewport-fit=cover). */
+  --gutter: 1rem;
+  --safe-l: max(var(--gutter), env(safe-area-inset-left));
+  --safe-r: max(var(--gutter), env(safe-area-inset-right));
+  --safe-b: env(safe-area-inset-bottom);
+}
+
+@media (min-width: 640px) {
+  :root { --gutter: 1.5rem; }
+}
+
+:root[data-density="compact"] {
+  --cell-py: 0.45rem;
+  --cell-px: 0.75rem;
+  --card-pad: 1rem;
+  --row-text: 13px;
+}
+
+/* Dark: neutral, near-black. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --bg: #0d1014;
+    --surface: #151a21;
+    --surface-2: #1c222b;
+    --surface-3: #252c36;
+    --line: #262d37;
+    --line-strong: #38414d;
+    --fg: #eef1f5;
+    --fg-2: #bac2ce;
+    --fg-3: #8c95a3;
+    --accent: #7da2ff;
+    --accent-soft: rgb(125 162 255 / 0.12);
+    --accent-fg: #0a1430;
+    --good-fg: #4cc94c;
+    --warning-fg: #fab219;
+    --critical-fg: #f87171;
+    --sim: #fab219;
+    --sim-soft: rgb(250 178 25 / 0.12);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+    --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767; --s-other: #6b7380;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-pop: 0 16px 40px -10px rgb(0 0 0 / 0.6), 0 2px 8px rgb(0 0 0 / 0.4);
+    --shadow-lift: 0 4px 12px -4px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.4);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d1014;
+  --surface: #151a21;
+  --surface-2: #1c222b;
+  --surface-3: #252c36;
+  --line: #262d37;
+  --line-strong: #38414d;
+  --fg: #eef1f5;
+  --fg-2: #bac2ce;
+  --fg-3: #8c95a3;
+  --accent: #7da2ff;
+  --accent-soft: rgb(125 162 255 / 0.12);
+  --accent-fg: #0a1430;
+  --good-fg: #4cc94c;
+  --warning-fg: #fab219;
+  --critical-fg: #f87171;
+  --sim: #fab219;
+  --sim-soft: rgb(250 178 25 / 0.12);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+  --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767; --s-other: #6b7380;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-pop: 0 16px 40px -10px rgb(0 0 0 / 0.6), 0 2px 8px rgb(0 0 0 / 0.4);
+  --shadow-lift: 0 4px 12px -4px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.4);
+}
+
+/* Dim: a softer blue-grey dark for long sessions (less contrast than Dark). */
+:root[data-theme="dim"] {
+  color-scheme: dark;
+  --bg: #161b22;
+  --surface: #1c2129;
+  --surface-2: #232a33;
+  --surface-3: #2c343f;
+  --line: #2f3843;
+  --line-strong: #3e4854;
+  --fg: #e6e9ee;
+  --fg-2: #b4bcc8;
+  --fg-3: #8a95a5;
+  --accent: #8aaeff;
+  --accent-soft: rgb(138 174 255 / 0.12);
+  --accent-fg: #0a1430;
+  --good-fg: #5bcf5b;
+  --warning-fg: #f5b83d;
+  --critical-fg: #f87171;
+  --sim: #f5b83d;
+  --sim-soft: rgb(245 184 61 / 0.12);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+  --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767; --s-other: #6a7482;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  --shadow-pop: 0 16px 40px -10px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.3);
+  --shadow-lift: 0 4px 12px -4px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.3);
+}
+
+/*
+ * Aurora: the designed option. Deep indigo surfaces instead of neutral grey, a luminous
+ * mint accent, and a little depth — a soft glow behind the page and slightly lifted cards.
+ * The chart colours are the same eight that light and dark use, re-checked against this
+ * surface (lightness band, chroma, colour-vision separation and 3:1 contrast all pass), so
+ * every chart on the site reads identically here.
+ */
+:root[data-theme="aurora"] {
+  color-scheme: dark;
+  --bg: #0a0c1b;
+  --surface: #141833;
+  --surface-2: #1c2147;
+  --surface-3: #262c5a;
+  --line: #272d55;
+  --line-strong: #3a4175;
+  --fg: #eef0ff;
+  --fg-2: #b7bce0;
+  --fg-3: #868cb9;
+  --accent: #5fe3c0;
+  --accent-soft: rgb(95 227 192 / 0.14);
+  --accent-fg: #04201a;
+  --good: #2bc98a;
+  --good-fg: #5fdca6;
+  --warning: #f5b83d;
+  --warning-fg: #f7c565;
+  --critical: #ff6b7d;
+  --critical-fg: #ff6b7d;
+  --sim: #c9a6ff;
+  --sim-soft: rgb(201 166 255 / 0.14);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+  --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767; --s-other: #6c7299;
+  --shadow: 0 1px 2px rgb(2 4 16 / 0.5), 0 1px 3px rgb(2 4 16 / 0.3);
+  --shadow-pop: 0 20px 48px -12px rgb(2 4 16 / 0.72), 0 2px 10px rgb(2 4 16 / 0.5);
+  --shadow-lift: 0 4px 12px -4px rgb(2 4 16 / 0.6), 0 1px 2px rgb(2 4 16 / 0.45);
+}
+
+/*
+ * The glow. Two wide, very dim radial washes fixed to the viewport, so the page has depth
+ * without anything moving behind the text as it scrolls. `background-attachment: fixed` is
+ * expensive on some mobile browsers, so it is only applied on a fine pointer; phones get
+ * the flat indigo, which is the same colour underneath.
+ */
+@media (pointer: fine) {
+  :root[data-theme="aurora"] body {
+    background-image:
+      radial-gradient(60rem 40rem at 15% -10%, rgb(95 227 192 / 0.07), transparent 60%),
+      radial-gradient(50rem 36rem at 95% 0%, rgb(144 133 233 / 0.09), transparent 62%);
+    background-attachment: fixed;
+  }
+}
+
+/* High contrast: pure white, black ink, strong borders, thicker focus ring. */
+:root[data-theme="contrast"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f0f0f0;
+  --surface-3: #e0e0e0;
+  --line: #767676;
+  --line-strong: #3d3d3d;
+  --fg: #000000;
+  --fg-2: #1f1f1f;
+  --fg-3: #3d3d3d;
+  --accent: #1238a8;
+  --accent-soft: rgb(18 56 168 / 0.1);
+  --accent-fg: #ffffff;
+  --good-fg: #004d00;
+  --warning-fg: #6b4400;
+  --critical-fg: #a01818;
+  --sim: #7a4a00;
+  --sim-soft: rgb(250 178 25 / 0.25);
+  --s1: #2a78d6; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+  --s5: #d55181; --s6: #008300; --s7: #4a3aa7; --s8: #e34948; --s-other: #6b6a64;
+  --shadow: none;
+  --shadow-pop: 0 0 0 2px #000000;
+  --shadow-lift: none;
+  --focus-width: 3px;
+}
+
+/*
+ * Shielded Coffee roles (the tip page, the builder, the embeds). Declared once per theme, after
+ * the theme blocks above, so each theme's value wins in the same place its other roles do.
+ * tests/coffee-tokens.test.ts checks the contrast figures.
+ *   --field-line   borders of controls people act on: inputs, chips, secondary buttons, comb (WCAG 1.4.11, ≥ 3:1)
+ *   --slip-line    the outer edge of a slip, a builder step, the preview frame
+ *   --accent-tint  the compare line and the hand-off tile (never a fill people press)
+ *   --critical-soft / --warning-soft   the halo of an invalid field, the fill of a warning notice
+ *   --shadow-dock  the sticky pay bar and the builder's link-ready bar
+ */
+:root {
+  --field-line: #8a8f98;
+  --slip-line: var(--line-strong);
+  --accent-tint: color-mix(in oklab, var(--accent) 6%, var(--surface));
+  --critical-soft: rgb(208 59 59 / 0.06);
+  --warning-soft: color-mix(in oklab, var(--warning) 8%, var(--surface));
+  --shadow-dock: 0 -1px 0 var(--line), 0 -12px 24px -16px rgb(0 0 0 / 0.18);
+
+  /* Radii, motion and sizes of the coffee surfaces. */
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --tap: 44px;
+  --chip-h: 48px;
+  --pay-h: 52px;
+  --field-h: 48px;
+  --sp-3: 16px;
+  --sp-4: 24px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --field-line: #667080;
+    --slip-line: #4a5563;
+    --accent-tint: color-mix(in oklab, var(--accent) 12%, var(--surface));
+    --critical-soft: rgb(248 113 113 / 0.08);
+    --warning-soft: color-mix(in oklab, var(--warning) 8%, var(--surface));
+    --shadow-dock: 0 -1px 0 var(--line), 0 -12px 24px -16px rgb(0 0 0 / 0.6);
+  }
+}
+:root[data-theme="dark"] {
+  --field-line: #667080;
+  --slip-line: #4a5563;
+  --accent-tint: color-mix(in oklab, var(--accent) 12%, var(--surface));
+  --critical-soft: rgb(248 113 113 / 0.08);
+  --warning-soft: color-mix(in oklab, var(--warning) 8%, var(--surface));
+  --shadow-dock: 0 -1px 0 var(--line), 0 -12px 24px -16px rgb(0 0 0 / 0.6);
+}
+:root[data-theme="dim"] {
+  --field-line: #6f7a8a;
+  --slip-line: #4b5563;
+  --accent-tint: color-mix(in oklab, var(--accent) 12%, var(--surface));
+  --critical-soft: rgb(248 113 113 / 0.08);
+  --warning-soft: color-mix(in oklab, var(--warning) 8%, var(--surface));
+  --shadow-dock: 0 -1px 0 var(--line), 0 -12px 24px -16px rgb(0 0 0 / 0.5);
+}
+:root[data-theme="aurora"] {
+  --field-line: #6a70a3;
+  --slip-line: var(--line-strong);
+  --accent-tint: color-mix(in oklab, var(--accent) 12%, var(--surface));
+  --critical-soft: rgb(255 107 125 / 0.08);
+  --warning-soft: color-mix(in oklab, var(--warning) 8%, var(--surface));
+  --shadow-dock: 0 -1px 0 var(--line), 0 -12px 24px -16px rgb(2 4 16 / 0.6);
+}
+:root[data-theme="contrast"] {
+  --field-line: #767676;
+  --slip-line: #000000;
+  --accent-tint: color-mix(in oklab, var(--accent) 10%, var(--surface));
+  --critical-soft: transparent;
+  --warning-soft: var(--surface-2);
+  --shadow-dock: 0 -2px 0 #000000;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-3: var(--fg-3);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-fg: var(--accent-fg);
+  --color-good: var(--good);
+  --color-good-fg: var(--good-fg);
+  --color-warning: var(--warning);
+  --color-warning-fg: var(--warning-fg);
+  /* `text-critical` is only ever text, so it reads the AA text shade; fills mix var(--critical) directly. */
+  --color-critical: var(--critical-fg);
+  --color-critical-fg: var(--critical-fg);
+  --color-sim: var(--sim);
+  --color-sim-soft: var(--sim-soft);
+  --color-field-line: var(--field-line);
+  --color-slip-line: var(--slip-line);
+  --color-accent-tint: var(--accent-tint);
+  --color-critical-soft: var(--critical-soft);
+  --color-warning-soft: var(--warning-soft);
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --shadow-card: var(--shadow);
+  --shadow-pop: var(--shadow-pop);
+  --shadow-dock: var(--shadow-dock);
+}
+
+html {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  overflow-x: hidden;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+:focus-visible {
+  outline: var(--focus-width) solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Inside a scroll container, which clips anything drawn outside it, the ring goes inside the control. */
+.focus-inset:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+/* "Skip to content": the first tab stop on every page, off-screen until it is focused. */
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: var(--safe-l);
+  z-index: 60;
+  transform: translateY(calc(-100% - 1rem));
+}
+.skip-link:focus {
+  transform: none;
+}
+
+/* Focus lands on the page region after a navigation; it is a target, not a control, so no ring. */
+#main:focus {
+  outline: none;
+}
+
+/* Page gutters that clear notches in landscape. */
+.gutter {
+  padding-left: var(--safe-l);
+  padding-right: var(--safe-r);
+}
+
+/* Touch screens: give small icon buttons and inline links a larger hit area (+20px) without changing their look. */
+@media (pointer: coarse) {
+  .tap {
+    position: relative;
+  }
+  .tap::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
+  /* iOS zooms into inputs smaller than 16px on focus. */
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Horizontal scrollers show a soft edge so it's obvious there is more. */
+.fade-x {
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  letter-spacing: -0.01em;
+}
+
+.eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--surface-2) 0%, var(--surface-3) 50%, var(--surface-2) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+  border-radius: 6px;
+}
+
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.live-dot {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--good);
+}
+.live-dot::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  border: 2px solid var(--good);
+  opacity: 0;
+  animation: ping 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+@keyframes ping {
+  0% { transform: scale(0.6); opacity: 0.6; }
+  80%, 100% { transform: scale(1.6); opacity: 0; }
+}
+
+.row-new {
+  animation: flash 1.6s ease-out;
+}
+@keyframes flash {
+  from { background: var(--accent-soft); }
+  to { background: transparent; }
+}
+
+.sim-stripes {
+  background-image: repeating-linear-gradient(135deg, var(--sim-soft) 0 8px, transparent 8px 16px);
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/*
+ * The front page's hero (pages/Overview.tsx, components/AskGnoma.tsx). Plain on the page: no
+ * wash or glow behind it. Nothing here moves on scroll and nothing is an image.
+ */
+.hero {
+  position: relative;
+}
+
+/*
+ * The question box: the ring is a glow on the whole field, not the browser outline on the input.
+ * The field is focused on load where there is a mouse, and a page should not open on a red ring:
+ * autofocus rests on the plain strong border with a lift, and the glow waits for the visitor's
+ * first key or pointer on the field (`data-touched`, set by the component).
+ */
+.hero-input {
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.hero-input:focus-within {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-lift);
+}
+.hero-input[data-touched]:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow);
+}
+:root[data-theme="contrast"] .hero-input:focus-within {
+  box-shadow: none;
+}
+:root[data-theme="contrast"] .hero-input[data-touched]:focus-within {
+  box-shadow: 0 0 0 var(--focus-width) var(--accent);
+}
+.hero-input input:focus-visible {
+  outline: none;
+}
+
+/* The example question written over the empty field: one in, the previous one out, every 3.5 s. */
+.hero-ph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-items: center;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--fg-3);
+}
+.hero-ph > span {
+  grid-area: 1 / 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  animation: hero-ph-in 0.55s ease both;
+}
+.hero-ph > span[data-out] {
+  animation: hero-ph-out 0.55s ease both;
+}
+@keyframes hero-ph-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes hero-ph-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-6px); }
+}
+
+/* Example chips: a 1 px lift with a shadow on hover, pressed flat, and a ring that keeps the pill's shape. */
+.hero-chip {
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+.hero-chip:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-lift);
+}
+.hero-chip:active {
+  transform: none;
+  box-shadow: none;
+  background: var(--surface-2);
+}
+.hero-chip:focus-visible,
+.hero-input:focus-within,
+.hero-pill:focus-visible {
+  border-radius: 999px;
+}
+
+/*
+ * Anything that appears under the field opens to its height instead of jumping into place. The
+ * row clips while it grows, so what sits inside keeps 12 px of padding (and the container a
+ * matching negative margin) for the chips' hover shadow to draw in.
+ */
+.hero-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.3s ease;
+}
+.hero-reveal[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+.hero-reveal > * {
+  min-height: 0;
+  overflow: hidden;
+}
+.hero-rise {
+  animation: hero-rise 0.3s ease both;
+}
+@keyframes hero-rise {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/*
+ * Translated pages. Plex Sans has no CJK glyphs, so Chinese and Korean name their system fonts
+ * before the generic fallback (no web font is downloaded for them); Latin text, hashes and numbers
+ * keep Plex. Korean breaks between words, not inside them. Vietnamese needs nothing: Plex covers it.
+ * Letter spacing on small capitals means nothing in CJK and only makes it uneven.
+ */
+html:lang(zh) {
+  font-family: "IBM Plex Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Source Han Sans SC", ui-sans-serif, system-ui, sans-serif;
+}
+html:lang(ko) {
+  font-family: "IBM Plex Sans", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Source Han Sans K", ui-sans-serif, system-ui, sans-serif;
+  word-break: keep-all;
+}
+:lang(zh) .eyebrow,
+:lang(ko) .eyebrow {
+  letter-spacing: 0;
+}
+
+/*
+ * Forced colours (Windows High Contrast): a selected chip, segment or tab keeps a visible state.
+ * Site-wide, since every RadioGroup, tab list and pressed button shares the problem.
+ */
+@media (forced-colors: active) {
+  [role="radio"][aria-checked="true"],
+  [role="tab"][aria-selected="true"],
+  [aria-pressed="true"] {
+    /* The system keeps every colour (children too); the state is marked with Highlight around it. */
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+    border-color: Highlight;
+  }
+  .fp-group { border-color: CanvasText; }
+  .fp-cell + .fp-cell { border-inline-start-color: CanvasText; }
+}
+
+/*
+ * Shielded Coffee components (components/ui.tsx Fingerprint and CopyControl, components/coffee/*).
+ * In the components layer, so a utility class on the same element still wins. Nothing on these
+ * surfaces is under 13 px; nothing about the fingerprint ever moves.
+ */
+@layer components {
+  /* The comb: the recipient's first and last ten characters in boxed groups of five. */
+  .fp-list {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+  }
+  .fp-row {
+    display: grid;
+    grid-template-columns: 44px auto;
+    align-items: center;
+    column-gap: 12px;
+  }
+  .fp-cap {
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--fg-3);
+  }
+  .fp-groups {
+    display: flex;
+    gap: 8px;
+    margin: 0;
+  }
+  .fp-group {
+    display: inline-flex;
+    border: 1px solid var(--field-line);
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .fp-cell {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 38px;
+    font-family: var(--font-mono);
+    font-size: 18px;
+    font-weight: 500;
+    line-height: 1;
+    color: var(--fg);
+    user-select: text;
+  }
+  .fp-cell + .fp-cell {
+    border-inline-start: 1px solid var(--line);
+  }
+  .fp-lg .fp-cell {
+    width: 28px;
+    height: 44px;
+    font-size: 21px;
+  }
+  /* The hand-off: the one place the comb gets the accent, as a ring. It is its own container so the fallback below follows its width. */
+  .fp-on {
+    container: slip / inline-size;
+    padding: 16px;
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+  /* Narrow slips (a 320 px phone): captions above each row, cells a little smaller, never truncated. */
+  /* The narrowest columns (a 320 px phone inside a card and a panel): smaller cells, still 16 px characters. */
+  @container slip (max-width: 236px) {
+    .fp-groups { gap: 6px; }
+    .fp-cell { width: 20px !important; height: 34px !important; font-size: 16px; }
+  }
+  @container slip (max-width: 300px) {
+    .fp-row {
+      grid-template-columns: auto;
+      row-gap: 4px;
+    }
+    .fp-cell {
+      width: 22px;
+      height: 36px;
+    }
+    .fp-lg .fp-cell {
+      width: 26px;
+      height: 42px;
+      font-size: 20px;
+    }
+  }
+  .fp-sm {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+    color: var(--fg);
+    white-space: nowrap;
+  }
+  .slip-container {
+    container: slip / inline-size;
+  }
+
+  /* Buttons. Ink = the primary action when no money moves; cobalt (.cbtn-pay) only where money leaves. */
+  .cbtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: var(--tap);
+    padding: 0 16px;
+    border: 1px solid transparent;
+    border-radius: var(--r-md);
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 20px;
+    text-align: center;
+    transition: background-color var(--dur-1) ease, opacity var(--dur-1) ease, filter var(--dur-1) ease, transform var(--dur-1) ease, border-color var(--dur-1) ease;
+  }
+  .cbtn:active {
+    transform: translateY(1px);
+  }
+  .cbtn-ink {
+    background: var(--fg);
+    color: var(--bg);
+  }
+  .cbtn-ink:hover {
+    opacity: 0.9;
+  }
+  /* A native disabled button (wallet pay's Connect before the fingerprint is ticked): the grey of a disabled Pay. */
+  .cbtn:disabled {
+    background: var(--surface-3);
+    border-color: transparent;
+    color: var(--fg-3);
+    opacity: 1;
+    transform: none;
+    cursor: not-allowed;
+  }
+  .cbtn-line {
+    border: 1px solid var(--field-line);
+    background: var(--surface);
+    color: var(--fg);
+  }
+  .cbtn-line:hover {
+    background: var(--surface-2);
+  }
+  .cbtn-ghost {
+    color: var(--fg-2);
+  }
+  .cbtn-ghost:hover {
+    color: var(--fg);
+    background: var(--surface-2);
+  }
+  .cbtn-icon {
+    width: 36px;
+    min-height: 36px;
+    padding: 0;
+  }
+  @media (pointer: coarse) {
+    .cbtn-icon {
+      width: var(--tap);
+      min-height: var(--tap);
+    }
+  }
+  .cbtn-pay {
+    width: 100%;
+    min-height: var(--pay-h);
+    padding: 8px 16px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 22px;
+    text-wrap: balance;
+  }
+  .cbtn-pay:hover {
+    filter: brightness(1.08);
+  }
+  /* The accent ring would vanish on the accent fill: the ink ring instead. */
+  .cbtn-pay:focus-visible {
+    outline-color: var(--fg);
+  }
+  .cbtn-pay[aria-disabled="true"] {
+    background: var(--surface-3);
+    color: var(--fg-3);
+    filter: none;
+    transform: none;
+    cursor: not-allowed;
+  }
+  /* A text button inside running text ("Why?", "What is AnomaPay?"). */
+  .clink {
+    font-weight: 500;
+    color: var(--fg);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .clink:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  /* Amount chips: equal width, the numeral only; selected = ink fill plus a small accent dot (a shape cue, not colour alone). */
+  .chip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    height: var(--chip-h);
+    border: 1px solid var(--field-line);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--fg);
+    font-size: 20px;
+    font-weight: 500;
+    line-height: 26px;
+    transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), transform var(--dur-1) ease;
+  }
+  .chip:hover {
+    background: var(--surface-2);
+  }
+  .chip:active {
+    transform: scale(0.98);
+  }
+  .chip[aria-checked="true"] {
+    background: var(--fg);
+    border-color: var(--fg);
+    color: var(--bg);
+  }
+  .chip[aria-checked="true"]::after {
+    content: "";
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+  .chip-word {
+    font-size: 15px;
+    line-height: 22px;
+  }
+  /* Amounts longer than four characters: one step down, still one line (AmountPicker wraps rows instead). */
+  .chip-long {
+    font-size: 17px;
+    line-height: 24px;
+  }
+
+  /* Inputs on the coffee surfaces. */
+  .cfield {
+    width: 100%;
+    min-width: 0;
+    min-height: var(--field-h);
+    padding: 12px 14px;
+    border: 1px solid var(--field-line);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--fg);
+    font-size: 15px;
+    line-height: 22px;
+    transition: border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;
+  }
+  .cfield::placeholder {
+    color: var(--fg-3);
+  }
+  .cfield:hover {
+    border-color: var(--line-strong);
+  }
+  .cfield[aria-invalid="true"] {
+    border: 2px solid var(--critical-fg);
+    padding: 11px 13px;
+    box-shadow: 0 0 0 3px var(--critical-soft);
+  }
+  .cfield[data-ok="true"] {
+    border-color: var(--good-fg);
+  }
+
+  /* Numbered steps joined by a rail (What happens next, the hand-off). */
+  .steps > li {
+    position: relative;
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    column-gap: 16px;
+    padding-bottom: 20px;
+  }
+  .steps > li:last-child {
+    padding-bottom: 0;
+  }
+  .steps > li:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: 11.5px;
+    top: 28px;
+    bottom: 4px;
+    width: 1px;
+    background: var(--line-strong);
+  }
+  .step-dot {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    border: 1px solid var(--field-line);
+    background: var(--surface);
+    color: var(--fg-2);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+  }
+  .step-dot[data-now="true"] {
+    background: var(--fg);
+    border-color: var(--fg);
+    color: var(--bg);
+  }
+
+  /* Disclosures open to their height (the hero-reveal technique). */
+  .reveal {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows var(--dur-3) var(--ease-in-out);
+  }
+  .reveal[data-open="true"] {
+    grid-template-rows: 1fr;
+  }
+  .reveal > * {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .rise {
+    animation: hero-rise var(--dur-3) var(--ease-out) both;
+  }
+
+  /* The builder's preview stage: a dot grid drawn in CSS, no image. */
+  .dot-grid {
+    background-color: var(--surface-2);
+    background-image: radial-gradient(var(--line-strong) 1px, transparent 1.2px);
+    background-size: 16px 16px;
+  }
+
+  /* The sticky pay bar and link-ready bar: translucent where it can be, opaque where it must be. */
+  .dock {
+    background: color-mix(in oklab, var(--surface) 92%, transparent);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    box-shadow: var(--shadow-dock);
+    animation: dock-in var(--dur-2) var(--ease-out) both;
+  }
+  :root[data-theme="contrast"] .dock {
+    background: var(--surface);
+    backdrop-filter: none;
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .dock {
+      background: var(--surface);
+      backdrop-filter: none;
+    }
+  }
+}
+
+@keyframes dock-in {
+  from { transform: translateY(100%); }
+  to { transform: none; }
+}
+
+:lang(zh) .cof-h,
+:lang(ko) .cof-h {
+  letter-spacing: 0;
+}
+
+/* Builder step padding: density changes it, nothing else on the coffee surfaces (touch size is not density). */
+:root { --step-pad: 20px; }
+@media (min-width: 640px) { :root { --step-pad: 24px; } }
+:root[data-density="compact"] { --step-pad: 16px; }
