@@ -20,11 +20,11 @@ export type EnsLookup =
   | { kind: 'ok'; answer: CoffeeEnsAnswer }
   | { kind: 'no_record' | 'not_pay_address' | 'invalid' | 'unavailable' };
 
-/** GET /api/v2/coffee/ens/<name>. The answer's address is checked again here (CRC included), and its fingerprint recomputed from it. */
+/** GET /api/v2/coffee/ens/<name>, never from the browser's cache (the answer allows five minutes), so a record just changed shows once the Worker's own 10-minute cache lets it. The answer's address is checked again here (CRC included), and its fingerprint recomputed from it. */
 export async function lookupCoffeeEns(name: string, signal?: AbortSignal): Promise<EnsLookup> {
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}/api/v2/coffee/ens/${encodeURIComponent(name)}`, { signal, headers: { accept: 'application/json' } });
+    res = await fetch(`${API_BASE}/api/v2/coffee/ens/${encodeURIComponent(name)}`, { signal, cache: 'no-store', headers: { accept: 'application/json' } });
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw e;
     return { kind: 'unavailable' };

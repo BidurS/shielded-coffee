@@ -1,4 +1,4 @@
-import { Check, Loader2, TriangleAlert } from 'lucide-react';
+import { Check, ChevronDown, Loader2, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { COFFEE_ENS_NAME, COFFEE_ENS_TOKEN, coffeeEnsNameFits, coffeeEnsPage, LINK_STYLES, type CoffeeEnsAnswer, type LinkStyle } from '@shared/coffee-links';
 import { COFFEE_NAME_MAX, tokenLabel } from '@shared/anomapay';
@@ -65,6 +65,40 @@ function Line({ tone, children, live }: { tone: 'good' | 'bad' | 'quiet'; childr
 
 type EnsState = { name: string; result: EnsLookup | 'checking' } | null;
 
+const ENS_STEPS = ['cof.ls.ensStep1', 'cof.ls.ensStep2', 'cof.ls.ensStep3', 'cof.ls.ensStep4', 'cof.ls.ensStep5'] as const;
+
+/**
+ * How to publish the record in the ENS app (app.ens.domains, names on ENS v2 included), as a numbered
+ * list. Open when the check found no usable record; behind a small disclosure otherwise.
+ */
+function EnsSteps({ name, open }: { name: string | null; open: boolean }) {
+  const t = useT();
+  const App = (c: ReactNode) => (
+    <a href={`https://app.ens.domains/${name ?? ''}`} target="_blank" rel="noopener noreferrer" className="font-medium text-fg underline underline-offset-2">{c}</a>
+  );
+  const list = (
+    <ol className="mt-1.5 list-decimal space-y-1 pl-5 text-[13px] leading-5 text-fg-2 marker:text-fg-3">
+      {ENS_STEPS.map((k) => <li key={k}><Trans k={k} values={{ name: name ?? t('cof.ls.ensPh') }} tags={{ a: App, c: Code }} /></li>)}
+    </ol>
+  );
+  if (open) {
+    return (
+      <div className="mt-3">
+        <p className="text-[13px] font-semibold leading-5 text-fg">{t('cof.ls.ensStepsTitle')}</p>
+        {list}
+      </div>
+    );
+  }
+  return (
+    <details className="group mt-2">
+      <summary className="tap inline-flex min-h-9 cursor-pointer list-none items-center gap-1 text-[13px] font-medium text-fg underline underline-offset-2 [&::-webkit-details-marker]:hidden">
+        {t('cof.ls.ensStepsTitle')} <ChevronDown aria-hidden className="size-3.5 transition group-open:rotate-180" />
+      </summary>
+      {list}
+    </details>
+  );
+}
+
 /**
  * The ENS name link: the creator types their name, and the record it publishes is compared with the
  * Pay Address they pasted. The link is handed up only when the two are the same address.
@@ -104,7 +138,8 @@ export function EnsLinkPanel({ address, token, amounts, onAnswer }: {
       // Aborted: a newer check or the panel went away.
     }
   };
-  const how = <Line tone="quiet"><Trans k="cof.ls.ensHow" tags={{ c: Code }} /></Line>;
+  // The record needs setting up (or changing): the steps are shown open, for the name that was checked.
+  const needsRecord = result !== null && result !== 'checking' && (result.kind === 'no_record' || result.kind === 'not_pay_address' || (result.kind === 'ok' && !same));
   return (
     <div className="min-w-0 rounded-xl bg-surface-2 p-3 min-[400px]:p-4">
       <label htmlFor="cof-ens" className="text-[15px] font-semibold leading-[22px] text-fg">{t('cof.ls.ensLabel')}</label>
@@ -137,17 +172,15 @@ export function EnsLinkPanel({ address, token, amounts, onAnswer }: {
         {match && <Line tone="good">{t('cof.ls.ensMatch', { name: match.name, head: match.head, tail: match.tail })}</Line>}
         {tooLong && <Line tone="bad">{t('cof.ls.ensLong', { max: COFFEE_NAME_MAX })}</Line>}
         {result && result !== 'checking' && result.kind === 'ok' && !same && (
-          <>
-            <Line tone="bad">{t('cof.ls.ensMismatch', { name: result.answer.name, head: result.answer.head, tail: result.answer.tail })}</Line>
-            {how}
-          </>
+          <Line tone="bad">{t('cof.ls.ensMismatch', { name: result.answer.name, head: result.answer.head, tail: result.answer.tail })}</Line>
         )}
-        {result && result !== 'checking' && result.kind === 'no_record' && (<><Line tone="bad">{t('cof.ls.ensNone', { name: clean })}</Line>{how}</>)}
-        {result && result !== 'checking' && result.kind === 'not_pay_address' && (<><Line tone="bad">{t('cof.ls.ensBad', { name: clean })}</Line>{how}</>)}
+        {result && result !== 'checking' && result.kind === 'no_record' && <Line tone="bad">{t('cof.ls.ensNone', { name: clean })}</Line>}
+        {result && result !== 'checking' && result.kind === 'not_pay_address' && <Line tone="bad">{t('cof.ls.ensBad', { name: clean })}</Line>}
         {result && result !== 'checking' && result.kind === 'invalid' && !tooLong && <Line tone="bad">{t('cof.ls.ensInvalid')}</Line>}
         {result && result !== 'checking' && result.kind === 'unavailable' && (<><Line tone="bad">{t('cof.ls.ensDown')}</Line>{API_ELSEWHERE && <Line tone="quiet">{t('cof.ls.apiNote')}</Line>}</>)}
       </div>
-      {!result && how}
+      <EnsSteps name={valid && coffeeEnsNameFits(clean) ? clean : null} open={needsRecord} />
+      <p className="mt-2 text-[13px] leading-5 text-fg-3">{t('cof.ls.ensPublic')}</p>
       <p className="mt-2 text-[13px] leading-5 text-fg-3">
         {t('cof.ls.ensPage', { amounts: amounts.join(', ') })}
         {token !== COFFEE_ENS_TOKEN && <> {t('cof.ls.ensToken', { token: tokenLabel(token) })}</>}
