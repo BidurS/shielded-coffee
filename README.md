@@ -29,11 +29,11 @@ Built for the BNB Chain Privacy Hackathon (AnomaPay track).
 On exploreanoma.com the builder sits inside the Gnoma Explorer, under Experiments. This repository
 builds the same pages on their own.
 
-## Status: actively developed
+## Status
 
-- The project is updated almost daily.
-- New features land after the tests pass and an independent review.
-- The live site and this repository track each other. The commit history shows what changed when.
+- This repository was published in December 2026 from the code behind the live pages. Changes
+  since then are in the commit history.
+- CI runs the lint, type checks, tests and build on every push.
 - More is planned, for example:
   - publishing `gnoma-pay-mcp` to npm (today it is built from this repository);
   - wallet pay beyond USDT and USDC on BNB Chain, once each new token or chain is pinned and tested.
@@ -42,8 +42,9 @@ builds the same pages on their own.
 
 ### Four ways to tip
 
-1. **Tip page, then the AnomaPay app.** For supporters with an AnomaPay account. Private: who paid
-   whom and how much. Public: nothing about the payment itself.
+1. **Tip page, then the AnomaPay app.** For supporters with an AnomaPay account. Private from the
+   public: who paid whom and how much. Public: only that AnomaPay settled a shielded transaction
+   (plus any deposit the payer made into AnomaPay). AnomaPay itself processes the payment.
 2. **Pay from any browser wallet (beta).** One Permit2 signature; AnomaPay's relayer submits the
    transaction. USDT or USDC on BNB Chain, at most 25 per tip. Private: the recipient. Public: the
    payer's wallet and the deposit amount.
