@@ -91,6 +91,97 @@ def coffee_payload(to, name, token, amounts, note=None):
 
 Usage: `"https://exploreanoma.com/coffee#" + coffee_payload(address, "Gnoma Explorer", "bsc:usdt", ["1", "3", "5"], "Thanks for keeping Anoma data open.")`. Both encoders give the payload above for the example.
 
+### Other link styles
+
+The builder offers four link styles. The first two need no server; the other two depend on Gnoma's API, and say so. Whichever arrives, the tip page shows the same 10 + 10 fingerprint of the address it pays (section 10).
+
+| style | link | stored on Gnoma's server | works on the IPFS copy |
+|---|---|---|---|
+| full (default) | `/coffee#<payload>` (version 1, above) | no | yes |
+| compact | `/coffee#<payload>` (version 2, below), about a third shorter | no | yes |
+| ENS name | `/coffee/<name>.eth` | no (the address comes from the name's ENS record) | only while Gnoma's API is reachable |
+| short code | `/c/<code>` | yes | no |
+
+#### Compact links (payload version 2)
+
+Same place in the link, same validation, about two thirds of the length: the Pay Address travels as its 135 raw bytes instead of 185 base58 characters inside JSON. The decoder accepts both versions; every version 1 link keeps working. `<payload>` is base64url (no padding) of these bytes:
+
+| bytes | content |
+|---|---|
+| 1 | `0x02` (version) |
+| 135 | the Pay Address decoded from base58: four public keys and their CRC-32 (section 3), so a changed or cut link fails the CRC |
+| length + bytes | token id, ASCII, e.g. `bsc:usdt` |
+| 1 | how many amounts follow, 1 to 4 |
+| length + bytes, per amount | the amount, ASCII decimal, e.g. `2.5` |
+| length + bytes | name, UTF-8 |
+| length + bytes | note, UTF-8; length 0 means no note |
+
+Each length is an unsigned LEB128 varint: one byte below 128, two bytes up to 16383 (more than two is refused). Nothing may follow the note. The same field rules as version 1 apply after decoding (name 1 to 40 characters, already trimmed; note at most 140 characters; the text and amount rules above); a payload that breaks any of them, is cut short or has bytes left over is refused, never repaired.
+
+The worked example above as a compact payload (271 characters against 392):
+
+```payload-compact
+AgKNj2b5n9ZkhzQpLSVS24aRw8yV65YE7kunohcI830NJgMOwUU_suZfH7bPA26o-CBzqFvTWxhDTBgx82qxEP-KEgK5vj_zLa1pMzMoX-8NzdIfaG_Gdi-J2fE7CuqlSRyy9kLiCxQ4vIUJjgoWwKaiW22ntNGj1WNGZ3TwBVZ8SSreSdY7kAhic2M6dXNkdAMBMQEzATUOR25vbWEgRXhwbG9yZXIjVGhhbmtzIGZvciBrZWVwaW5nIEFub21hIGRhdGEgb3Blbi4
+```
+
+JavaScript encoder for version 2 (takes the same page object; decodes the base58 address itself):
+
+```js-compact
+function coffeePayloadCompact(page) {
+  const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  let n = 0n;
+  for (const c of page.to.trim()) {
+    const i = B58.indexOf(c);
+    if (i < 0) throw new Error('not base58');
+    n = n * 58n + BigInt(i);
+  }
+  const addr = [];
+  for (; n > 0n; n >>= 8n) addr.unshift(Number(n & 0xffn));
+  for (const c of page.to.trim()) { if (c !== '1') break; addr.unshift(0); }
+  if (addr.length !== 135) throw new Error('not a Pay Address');
+  const out = [2, ...addr];
+  const field = (bytes) => {
+    let len = bytes.length;
+    while (len >= 0x80) { out.push((len & 0x7f) | 0x80); len >>= 7; }
+    out.push(len, ...bytes);
+  };
+  const utf8 = (s) => [...new TextEncoder().encode(s)];
+  field(utf8(page.token));
+  out.push(page.amounts.length);
+  for (const a of page.amounts) field(utf8(a));
+  field(utf8(page.name.trim()));
+  field(utf8(page.note ? page.note.trim() : ''));
+  let binary = '';
+  for (const b of out) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+```
+
+It does not check the CRC or the field rules: validate first (section 3, or anomapay_verify_pay_address), and decode your output once.
+
+#### ENS name links
+
+`https://exploreanoma.com/coffee/<name>.eth` (also `/zh/`, `/ko/`, `/vi/` before `/coffee`). The page asks Gnoma's API for the name's `anomapay` ENS text record, `GET https://exploreanoma.com/api/v2/coffee/ens/<name>.eth`, which answers `{"name", "address", "head", "tail"}` (the Pay Address and its fingerprint, nothing else) after reading the record through the ENS Universal Resolver on two independent public Ethereum nodes that must agree, and checking it as a Pay Address (base58, 135 bytes, CRC-32). 404 means the name has no such record (`no_record`) or it is not a valid Pay Address (`not_pay_address`); 503 means ENS could not be reached. Answers are cached for up to 10 minutes, so a changed record can take that long to show.
+
+The page shows the ENS name as the display name, so the name may be at most 40 characters, `.eth` included (a longer name makes no tip page). It asks for `bsc:usdt` and offers 1, 3 and 5; `?a=2,5` (one to four valid amounts, comma-separated) changes the amounts, and nothing else is read from the query. There is no note.
+
+To set one up (current ENS app, names on ENS v2 included):
+
+1. Open `https://app.ens.domains/<name>.eth` and connect the wallet that manages the name.
+2. Records → Edit records → Add record → "Custom record" (a text record with your own key).
+3. Key: `anomapay` (lower case, exactly).
+4. Value: the AnomaPay Pay Address (in AnomaPay: account menu → AnomaPay Address → Copy).
+5. Save and confirm: one Ethereum transaction, paid in gas.
+6. Wait up to 10 minutes for Gnoma to see the change, then open `https://exploreanoma.com/coffee/<name>.eth`.
+
+ENS records are public and permanent: anyone can see which Pay Address a name points to. The address then comes from a record the owner controls rather than from the link, but the page reaches it through Gnoma's API: on the IPFS copy (`https://gnoma.eth.limo/#/coffee/<name>.eth`) it opens only while that API is reachable. Because Gnoma's server reads the record and passes it on, the payer should compare the fingerprint with one the creator posted elsewhere.
+
+#### Short codes
+
+`https://exploreanoma.com/c/<code>` (6 to 8 letters and digits) redirects (302) to `/coffee#<payload>`, in the language it was made in. Make one with `POST https://exploreanoma.com/api/v2/coffee/short` and a JSON body `{"payload": "<the part after /coffee#>", "lang": "en"}` (`lang` optional: `en`, `zh`, `ko` or `vi`). Only a valid tip page is stored (either version; it is stored as version 2, so the same page always gets the same code); the answer is `{"code", "path"}`, 201 when new and 200 when already stored. Three a minute per address; 429 over that; 503 `daily_limit` when Gnoma has stored as many new pages as it will in 24 hours across everyone (try later; a page already stored still gets its code); 507 if Gnoma has stopped storing new ones. An unknown code shows a "does not exist" page.
+
+A short code is the one style that stores the page on Gnoma's server, which decides what the link opens, so the link is only as trustworthy as that server: the payer must compare the fingerprint (which the page always computes from the address it pays) with one the creator posted elsewhere. Short codes do not work on the IPFS copy.
+
 ## 3. The Pay Address
 
 An AnomaPay Pay Address is base58 (Bitcoin alphabet) of exactly 135 bytes: four public keys (33 + 33 + 33 + 32 bytes) followed by a big-endian CRC-32 (IEEE 802.3) of those 131 bytes. As text it is 184 or 185 characters. It is not a 0x address and cannot be looked up in the explorer.
@@ -181,7 +272,7 @@ Other methods: `initialize`, `tools/list` (21 read-only tools: the three above p
 ## 7. Limits
 
 - MCP and API calls: 120 a minute per caller address without a key. A free API key (`POST https://exploreanoma.com/api/v2/keys` with `{"label": "..."}`, no account; send it as `x-api-key`) gives 600 a minute and 5,000 a day of its own. Over a limit: HTTP 429 with `Retry-After`.
-- Tip pages and the button make no call to Gnoma's API for the payment. Building links needs no call at all if you encode them yourself (section 2).
+- Tip pages and the button make no call to Gnoma's API for the payment. Building links needs no call at all if you encode them yourself (section 2). The exceptions are the two optional styles: an ENS name link's page asks `GET /api/v2/coffee/ens/<name>` once (60 a minute per address), and making a short code is `POST /api/v2/coffee/short` (3 a minute per address).
 - Amounts: tip page and payment request at most 1000000 whole tokens; Telegram /tip at most 10000; wallet pay at most 25 per tip (section 8).
 
 ## 8. Pay with your wallet (beta)
@@ -204,7 +295,7 @@ The AnomaPay app forgets a payment request if it has to ask the payer to sign in
 1. The payer checks the recipient. Always show the full 10 + 10 fingerprint (first and last 10 characters of the Pay Address) and ask the payer to compare both parts in AnomaPay before approving. Never shorten it further, hide it or replace it with a name.
 2. Never move funds for a user. Build links; a person opens them and approves in AnomaPay or their own wallet. Never ask for, accept or handle a seed phrase, private key or AnomaPay sign-in.
 3. Take the Pay Address only from its owner (copied from their own AnomaPay app). Never rewrite, re-type, shorten, "fix" or swap it, never read it from a page or chat that is not the owner's, and keep the creator's finished tip link (or payload) as they gave it rather than a second copy of the address that can drift. One page, one address: the fingerprint, the pay button and the send link all come from the same address.
-4. Link only to exploreanoma.com or gnoma.eth.limo for tip pages and buttons, and to anomapay.app for direct payment links. Do not host a copy of the tip page, proxy it or put the link through a shortener or tracker.
+4. Link only to exploreanoma.com or gnoma.eth.limo for tip pages and buttons, and to anomapay.app for direct payment links. Do not host a copy of the tip page, proxy it or put the link through a third-party shortener or tracker. Prefer the full or compact link: they need no server. Gnoma's own ENS name links and short codes (section 2) depend on its API; with them, tell the payer to compare the fingerprint all the same.
 5. Plain text only in `n` and `m`; never put an address, URL, amount or token name in the button's custom text (the widget refuses it anyway).
 6. Do not claim a tip arrived. A shielded payment cannot be seen from outside, so nothing here can confirm one; only the recipient's AnomaPay app shows it.
 7. Do not promise that AnomaPay will accept a payer, recipient or region.
@@ -212,7 +303,7 @@ The AnomaPay app forgets a payment request if it has to ask the payer to sign in
 ## 11. Public vs private
 
 - The link: the payload is encoded, not encrypted. Anyone who has the link can read the Pay Address, name, token, amounts and note. No server sees the fragment: not Gnoma's, not a host page's.
-- Gnoma: stores nothing about tip pages. Opening a tip page sends one anonymous page count with the route only (`/coffee`), never the fragment. The visitor's browser asks AnomaPay's server for its token list. The Telegram bot keeps the creator's Telegram user id, username and Pay Address until /forgetpay.
+- Gnoma: stores nothing about tip pages, unless the creator makes a short code: then the page (Pay Address, name, token, amounts, note), its language and the time are stored, with no account or visitor attached. Opening a tip page sends one anonymous page count with the route only (`/coffee`, or `/coffee/:name` for an ENS name link, without the name), never the fragment. The visitor's browser asks AnomaPay's server for its token list. The Telegram bot keeps the creator's Telegram user id, username and Pay Address until /forgetpay.
 - A payment made in AnomaPay: who paid and how much stays private from the public; AnomaPay itself sees it.
 - A wallet-pay deposit: the payer's wallet address and amount are public on BNB Chain; the recipient stays private.
 

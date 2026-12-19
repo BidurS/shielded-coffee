@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { TOOLS } from '../integrations/hosted-mcp/anomapay-tools';
-import { COFFEE_NAME_MAX, COFFEE_NOTE_MAX, COFFEE_WEB_ORIGIN, decodeCoffeePage, encodeCoffeePage, FALLBACK_TOKENS, FINGERPRINT_CHARS, payFingerprint } from '../shared/anomapay';
+import { COFFEE_NAME_MAX, COFFEE_NOTE_MAX, COFFEE_WEB_ORIGIN, decodeCoffeePage, encodeCoffeePage, encodeCoffeePageCompact, FALLBACK_TOKENS, FINGERPRINT_CHARS, payFingerprint } from '../shared/anomapay';
 import { MAX_TIP, PERMIT_SECONDS, pinsFor } from '../shared/walletpay';
 import { TIP_BOT, TIP_LIMITS } from '../shared/tips';
 import { COFFEE_LAYOUTS, MAX_FRAME_HEIGHT, MIN_FRAME_HEIGHT, RESIZE_MESSAGE, coffeeIframeSnippet, resizeHostScript } from '../src/lib/widgets';
@@ -31,17 +31,19 @@ describe('the Shielded Coffee integration guide', () => {
     }
   });
 
-  it('links only to the site, its IPFS copy, AnomaPay and the tip bot', () => {
+  it('links only to the site, its IPFS copy, AnomaPay, the tip bot and the ENS app (for the anomapay record)', () => {
     const urls = [...GUIDE.matchAll(/https:\/\/[^\s)"'<>`]+/g)].map((m) => m[0].replace(/[.,:;]+$/, ''));
     expect(urls.length).toBeGreaterThan(10);
-    const allowed = new Set(['exploreanoma.com', 'gnoma.eth.limo', 'anomapay.app', 't.me']);
+    const allowed = new Set(['exploreanoma.com', 'gnoma.eth.limo', 'anomapay.app', 't.me', 'app.ens.domains']);
     for (const u of urls) {
       const url = new URL(u);
       expect(allowed.has(url.hostname), u).toBe(true);
       if (url.hostname === 't.me') expect(url.pathname).toBe(`/${TIP_BOT}`);
+      // Only as `https://app.ens.domains/<name>.eth`, the page where a creator sets the record.
+      if (url.hostname === 'app.ens.domains') expect(url.pathname).toBe('/');
       if (url.hostname === 'exploreanoma.com') {
         const path = url.pathname.replace(/^\/(zh|ko|vi)(?=\/)/, '');
-        expect(['/', '/coffee', '/labs/coffee', '/embed/coffee', '/mcp', '/coffee/llms.txt', '/llms.txt', '/api/v2/keys'], u).toContain(path);
+        expect(['/', '/coffee', '/labs/coffee', '/embed/coffee', '/mcp', '/coffee/llms.txt', '/llms.txt', '/api/v2/keys', '/coffee/', '/c/', '/api/v2/coffee/ens/', '/api/v2/coffee/short'], u).toContain(path);
       }
     }
     // The local MCP package is not published to a registry: nothing an agent reads may point to it yet.
@@ -67,6 +69,26 @@ describe('the Shielded Coffee integration guide', () => {
     expect(coffeePayload(EXAMPLE)).toBe(blocks('payload')[0]);
     const unicode = { to: GNOMA_PAY_ADDRESS, name: '小咖啡 · Cà phê', token: 'bsc:usdc', amounts: ['2.5'] };
     expect(decodeCoffeePage(coffeePayload({ ...unicode, note: '' }))).toEqual(unicode);
+  });
+
+  it('documents the compact (version 2) payload with an example and an encoder the decoder agrees with', () => {
+    const [compact] = blocks('payload-compact');
+    expect(compact).toBe(encodeCoffeePageCompact(EXAMPLE));
+    expect(decodeCoffeePage(compact)).toEqual(EXAMPLE);
+    expect(GUIDE).toContain(`(${compact.length} characters against ${blocks('payload')[0].length})`);
+    const [code] = blocks('js-compact');
+    const coffeePayloadCompact = new Function(`${code}\nreturn coffeePayloadCompact;`)() as (p: typeof EXAMPLE) => string;
+    expect(coffeePayloadCompact(EXAMPLE)).toBe(compact);
+    const unicode = { to: GNOMA_PAY_ADDRESS, name: '小咖啡 · Cà phê', token: 'bsc:usdc', amounts: ['2.5'], note: 'ü'.repeat(70) };
+    expect(decodeCoffeePage(coffeePayloadCompact(unicode))).toEqual(unicode);
+  });
+
+  it('labels the ENS name and short code links honestly: what is stored, what the IPFS copy can open', () => {
+    expect(GUIDE).toContain('| short code | `/c/<code>` | yes | no |');
+    expect(GUIDE).toContain('| ENS name | `/coffee/<name>.eth` | no (the address comes from the name\'s ENS record) | only while Gnoma\'s API is reachable |');
+    expect(GUIDE).toContain('the page always computes from the address it pays');
+    expect(GUIDE).toContain('`anomapay`');
+    expect(GUIDE).toContain('Three a minute per address');
   });
 
   const python = spawnSync('python3', ['--version']).status === 0;

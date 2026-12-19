@@ -10,7 +10,8 @@ Shielded Coffee never holds money, keys or accounts.
 
 There is no backend. The whole tip page lives in the link, after the `#`, which browsers never send
 to a server. The same page works on exploreanoma.com, on its IPFS copy, or on any static host you
-deploy this repository to.
+deploy this repository to. Two optional shorter link styles (an ENS name, a short code) use Gnoma's
+API and say so; see [Link styles](#link-styles).
 
 Built for the BNB Chain Privacy Hackathon (AnomaPay track).
 
@@ -58,8 +59,9 @@ sequenceDiagram
   runs entirely in the browser and sends nothing that is typed into it.
 - **One optional read.** The tip page asks AnomaPay's public `/configuration/all` for the live token
   list and falls back to a built-in list when it cannot; it never blocks paying.
-- **Three pages:** the builder (`/`, `/labs/coffee`), the tip page (`/coffee#…`) and a sandboxed
-  button for other sites (`/embed/coffee?…#…`, iframe or plain link).
+- **Three pages:** the builder (`/`, `/labs/coffee`), the tip page (`/coffee#…`, or
+  `/coffee/<name>.eth` for an ENS name link) and a sandboxed button for other sites
+  (`/embed/coffee?…#…`, iframe or plain link).
 - **Four languages:** English, 中文, 한국어, Tiếng Việt (`/zh`, `/ko`, `/vi`), every string, checked by
   tests for missing keys, placeholders and untranslated text.
 - **Sign-in caveat.** anomapay.app forgets a payment request when it has to ask for a sign-in first.
@@ -67,6 +69,49 @@ sequenceDiagram
   **Open AnomaPay again** on the same request.
 
 Details: [docs/how-it-works.md](docs/how-it-works.md). Formats: [docs/link-format.md](docs/link-format.md).
+
+## Link styles
+
+Step 3 of the builder offers four ways to share the same page. Whichever a supporter opens, the tip
+page shows the 10 + 10 fingerprint of the address it pays, computed from that address.
+
+| Style | Link | Stored anywhere | Works on the IPFS copy | Trade-off |
+| --- | --- | --- | --- | --- |
+| **Full** (default) | `/coffee#<payload>` | no | yes | longest; needs nothing but the link |
+| **Compact** | `/coffee#<payload>` (binary version 2) | no | yes | about a third shorter; needs nothing but the link |
+| **ENS name** | `/coffee/<name>.eth` | no (the address is your ENS record) | only while Gnoma's API is reachable | short, and the address comes from a record you control; Gnoma's API reads and relays it. Name at most 40 characters, `.eth` included |
+| **Short code** | `/c/<code>` (6 to 8 characters) | yes, on Gnoma's server | no | shortest; Gnoma's server decides what the code opens, so check the fingerprint. At most 300 new codes a day across everyone |
+
+The full and compact links work fully in this repository. The ENS name and short code styles call
+Gnoma's API at exploreanoma.com (reference code in [integrations/link-api](integrations/link-api/)).
+The policy in `public/_headers` allows calls only to the site and AnomaPay. On a static host that
+applies it, the builder says those two styles are unavailable here and points to
+exploreanoma.com/labs/coffee. Formats: [docs/link-format.md](docs/link-format.md).
+
+## ENS tip link
+
+`https://exploreanoma.com/coffee/<name>.eth` opens a tip page for your Pay Address, read from your
+ENS name. Set it up once in the current ENS app (names on ENS v2 included):
+
+1. Open `https://app.ens.domains/<name>.eth` and connect the wallet that manages the name.
+2. Go to **Records**, then **Edit records**, then **Add record**, and choose **Custom record** (a
+   text record with your own key).
+3. Key: `anomapay` (lower case, exactly).
+4. Value: your AnomaPay Pay Address. In AnomaPay: account menu, then **AnomaPay Address**, then **Copy**.
+5. Save and confirm. This is one Ethereum transaction, paid in gas.
+6. Gnoma can take up to 10 minutes to see a change. Then `https://exploreanoma.com/coffee/<name>.eth`
+   opens your tip page. Add `/zh/`, `/ko/` or `/vi/` before `coffee` for another language, and
+   `?a=2,5` for your own amounts (one to four; default 1, 3 and 5). The page asks for USDT on BNB Chain.
+
+In the builder, choose **ENS name link**, type the name and press **Check record**: the link is only
+made when the record is the Pay Address you pasted. Supporters should still compare the 10 + 10
+fingerprint with the one you post.
+
+Keep in mind:
+
+- The link is short and the address comes from a record you control, but Gnoma's API reads and
+  relays it. The IPFS copy (`gnoma.eth.limo/#/coffee/<name>.eth`) needs Gnoma's API reachable.
+- ENS records are public and permanent. Anyone can see which Pay Address a name points to.
 
 ## How it uses AnomaPay
 
@@ -100,6 +145,7 @@ routes, and are pinned by tests.
 | Who paid whom, how much (payment in AnomaPay) | yes, from the public | AnomaPay itself processes it; its prover sees it while it works |
 | The tip page's contents | never sent to the host (URL fragment) | anyone who has the link can read the name, note, amounts and Pay Address: it is encoded, not encrypted |
 | The Pay Address | | public by design: it only receives, and the page shows it |
+| Short code / ENS name link (optional styles) | the full and compact links store nothing | a short code stores the page on Gnoma's server; an ENS record is public and permanent, so anyone can see which Pay Address a name points to |
 | That a tip page was opened | no cookies, no analytics in this app, fonts served locally | the host sees a page load without the fragment (exploreanoma.com keeps an anonymous count by route); AnomaPay sees the token-list request |
 | Where a button is embedded | the page path and query of the embedding site | the button (iframe) sends the embedding site's origin as the referrer, and exploreanoma.com counts it |
 | Wallet pay (beta) | the recipient | the supporter's wallet address and the deposit amount are public on BNB Chain |
@@ -149,7 +195,9 @@ npm test             # vitest
 npm run build        # type-check, vite build, then scripts/check-dist.mjs
 ```
 
-The tests cover the Pay Address, payment-request and tip-link formats, the tip page and builder
+The tests cover the Pay Address, payment-request and tip-link formats (version 1 and compact
+version 2 round trips, and every way a version 2 payload can be cut or changed), the ENS and short
+link helpers, the tip page and builder
 markup rules, the button and its resize protocol, the CSP and the live check, all four languages,
 wallet-pay pins, caps and signing data, the integration guide (its example and both encoders are
 decoded by the site's own decoder), the Telegram `/tip` parsing and both MCP integrations. No test
@@ -176,6 +224,7 @@ those two lines.
 
 | | |
 | --- | --- |
+| [integrations/link-api](integrations/link-api/) | the ENS name link and short code endpoints of exploreanoma.com (reference code; it runs inside the explorer's Worker) |
 | [integrations/telegram-bot](integrations/telegram-bot/) | `/tip` in any Telegram chat, live on @Exploreanomabot (reference code; it runs inside the explorer's Worker) |
 | [integrations/hosted-mcp](integrations/hosted-mcp/) | the three `anomapay_*` tools of exploreanoma.com/mcp (tested here) |
 | [integrations/pay-mcp](integrations/pay-mcp/) | a local MCP server: an agent prepares tips inside a per-tip cap, a daily cap and an allowlist; a person approves in AnomaPay (tested here) |

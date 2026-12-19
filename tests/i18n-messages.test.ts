@@ -70,7 +70,7 @@ describe.each(Object.entries(LANGS))('%s messages', (lang, msgs) => {
 
   it('are not left in English by accident', () => {
     // A few strings are legitimately the same in every language: names, formats and terms of art.
-    const SAME_OK = new Set(['cof.title', 'cof.shell.name', 'cof.b.count', 'cof.e.via', 'cof.copyWhat.address', 'cof.b.pageSummary', 'cof.b.markdown', 'cof.b.token', 'cof.w.beta']);
+    const SAME_OK = new Set(['cof.title', 'cof.shell.name', 'cof.b.count', 'cof.e.via', 'cof.copyWhat.address', 'cof.b.pageSummary', 'cof.b.markdown', 'cof.b.token', 'cof.w.beta', 'cof.ls.ensPh']);
     const same = Object.keys(EN).filter((k) => msgs[k] === EN[k] && !SAME_OK.has(k));
     expect(same).toEqual([]);
   });

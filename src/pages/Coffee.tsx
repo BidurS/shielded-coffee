@@ -1,11 +1,13 @@
 import { Check, ExternalLink, Lock, Minus, Plus, Send, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   checkCoffeePage, COFFEE_NAME_MAX, COFFEE_NOTE_MAX, coffeeLinks, encodeCoffeePage, FALLBACK_TOKENS, isAmount,
   networkLabel, payAddressProblem, payFingerprint, readCoffeeHash, tipTarget, type CoffeePage as Page,
 } from '@shared/anomapay';
 import { walletPayRequested } from '@shared/walletpay';
+import { COFFEE_ENS_NAME, coffeeEnsAmounts, coffeeEnsNameFits, coffeeEnsPage } from '@shared/coffee-links';
+import { API_ELSEWHERE, lookupCoffeeEns, type EnsLookup } from '@/lib/coffee-links';
 import { TIP_BOT, TIP_BOT_URL } from '@shared/tips';
 import { CopyControl, Fingerprint, Segmented } from '@/components/ui';
 import { BuilderStep, type StepState } from '@/components/coffee/BuilderStep';
@@ -32,7 +34,10 @@ import { Trans } from '@/i18n/Trans';
  * The page (shared/anomapay.ts CoffeePage) is base64url JSON after the `#`, which browsers never
  * send, so no server, Gnoma's included, sees who is asking for tips. Neither page reads Gnoma's API:
  * the only network call is the visitor's browser asking AnomaPay's own server for its token list,
- * so both keep working on the IPFS copy when the Worker is down.
+ * so both keep working on the IPFS copy when the Worker is down. Two link styles the creator may
+ * choose instead do use it (shared/coffee-links.ts): an ENS name link (/coffee/<name>.eth, below,
+ * which asks the API for the name's Pay Address) and a short code (/c/<code>, a redirect the Worker
+ * answers before this app loads).
  */
 
 const fieldClass = 'cfield w-full min-w-0 rounded-lg border border-field-line bg-surface px-3.5 text-[16px] text-fg placeholder:text-fg-3 pointer-fine:text-[15px]';
@@ -76,6 +81,8 @@ export function CoffeeBuilder() {
   const [device, setDevice] = useState<PreviewDevice>('phone');
   const [view, setView] = useState<'edit' | 'preview'>('edit');
   const [embed, setEmbed] = useState<EmbedState>(EMBED_START);
+  // The link of the style chosen in step 3 (ShareBlock), for the phones' link-ready bar.
+  const [shareLink, setShareLink] = useState<string | null>(null);
 
   // The choice stands while the list offers it; otherwise the list's first token.
   const tokenId = tokens.some((x) => x.id === token) ? token : (tokens[0]?.id ?? token);
@@ -264,7 +271,7 @@ export function CoffeeBuilder() {
         {ready ? (
           <>
             {!mine && <p className="mb-3 text-[15px] leading-[22px] text-fg-2">{t('cof.b.mineNot')}</p>}
-            <ShareBlock page={page} payload={payload} target={target} lang={locale} copyRef={linkRow} />
+            <ShareBlock page={page} payload={payload} target={target} lang={locale} copyRef={linkRow} onLink={setShareLink} />
           </>
         ) : (
           <p role="status" className="text-[15px] leading-[22px] text-fg-2">{t(problem && judged ? 'cof.b.fixAddress' : addressOk && name.trim() !== '' && !textBad ? 'cof.b.fixAmounts' : 'cof.b.waiting')}</p>
@@ -326,7 +333,7 @@ export function CoffeeBuilder() {
           </div>
         </aside>
       </div>
-      {ready && view === 'edit' && <LinkReadyBar watch={linkRow} link={links.ipfs} />}
+      {ready && view === 'edit' && shareLink && <LinkReadyBar watch={linkRow} link={shareLink} />}
     </div>
   );
 }
@@ -438,3 +445,69 @@ export function CoffeePage() {
 }
 
 
+
+// ─── An ENS name link's tip page (/coffee/<name>.eth) ─────────────
+
+/**
+ * The Pay Address comes from the name's `anomapay` ENS text record, read through Gnoma's API
+ * (integrations/link-api/coffee.ts; on the IPFS copy only while that API is reachable). The page it builds is
+ * checked by checkCoffeePage like any link's and shown by the same Tip, so the fingerprint the payer
+ * checks is the one of the address the page pays. Name: the ENS name; USDT on BNB Chain; amounts
+ * 1, 3, 5 or the link's ?a=.
+ */
+export function CoffeeEnsPage() {
+  const t = useT();
+  const { name: raw = '' } = useParams();
+  const { search } = useLocation();
+  const name = raw.trim().toLowerCase();
+  // A name longer than a tip page's name may be (coffeeEnsNameFits) is an incomplete link, not a
+  // name without a record: it is never looked up.
+  const valid = COFFEE_ENS_NAME.test(name) && coffeeEnsNameFits(name);
+  const [state, setState] = useState<{ name: string; result: EnsLookup } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useNoindex();
+  useEffect(() => {
+    if (!valid) return;
+    const ac = new AbortController();
+    lookupCoffeeEns(name, ac.signal).then((result) => setState({ name, result }), () => {});
+    return () => ac.abort();
+  }, [name, valid, attempt]);
+  const result = state?.name === name ? state.result : null;
+  const page = useMemo(
+    () => (result?.kind === 'ok' ? coffeeEnsPage(result.answer, coffeeEnsAmounts(search)) : null),
+    [result, search],
+  );
+  useTitle(page ? t('cof.p.title', { name: page.name }) : t('cof.title'));
+  useEffect(() => {
+    document.title = page ? t('cof.p.docTitle', { name: page.name }) : t('cof.title');
+  }, [page, t]);
+  if (page) return <Tip page={page} walletPay={walletPayRequested(search)} />;
+  const make = <div className="mt-4"><Link to="/labs/coffee" className="cbtn cbtn-ink">{t('cof.shell.make')}</Link></div>;
+  if (valid && !result) {
+    return (
+      <div className="gutter mx-auto max-w-[560px] pt-10">
+        <p role="status" className="text-[15px] leading-[22px] text-fg-2">{t('cof.ens.loading', { name })}</p>
+      </div>
+    );
+  }
+  if (result?.kind === 'unavailable') {
+    return (
+      <div className="gutter mx-auto max-w-[560px] pt-10">
+        <Notice tone="info" title={t('cof.ens.downTitle', { name })}>
+          {t('cof.ens.down')}
+          {API_ELSEWHERE && <p className="mt-3">{t('cof.ls.apiNote')}</p>}
+          <div className="mt-4"><button type="button" onClick={() => { setState(null); setAttempt((n) => n + 1); }} className="cbtn cbtn-line">{t('cof.ens.retry')}</button></div>
+        </Notice>
+      </div>
+    );
+  }
+  return (
+    <div className="gutter mx-auto max-w-[560px] pt-10">
+      <Notice tone="info" title={valid && result?.kind !== 'ok' ? t('cof.ens.noneTitle', { name }) : t('cof.p.incompleteTitle')}>
+        {valid && result?.kind !== 'ok' ? t('cof.ens.none') : t('cof.p.incomplete')}
+        <p className="mt-3">{t('cof.p.incompleteWhat')}</p>
+        {make}
+      </Notice>
+    </div>
+  );
+}

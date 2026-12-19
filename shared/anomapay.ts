@@ -333,10 +333,101 @@ export function encodeCoffeePage(page: CoffeePage): string {
   return toBase64Url(utf8.encode(JSON.stringify(compact)));
 }
 
+/**
+ * Version 2, the compact link: base64url of a binary layout, about two thirds the length of
+ * version 1 (the Pay Address is carried as its 135 raw bytes instead of 185 base58 characters
+ * inside JSON). Nothing else changes: the page is still only in the fragment, and decodeCoffeePage
+ * runs the same checkCoffeePage on what it reads.
+ *
+ *   offset 0         0x02                version
+ *   offset 1..135    135 bytes           the Pay Address as payAddressBytes gives it: four public
+ *                                        keys and their CRC-32, so a changed or cut link fails the
+ *                                        CRC like a mistyped address does
+ *   then, in order, each a length and that many bytes (the length is an unsigned LEB128 varint:
+ *   one byte below 128, two bytes up to 16,383):
+ *                    token id            ASCII, e.g. `bsc:usdt`
+ *                    1 byte: n (1..4)    how many amounts follow
+ *                    n × amount          ASCII decimal, e.g. `2.5`
+ *                    name                UTF-8
+ *                    note                UTF-8; length 0 means no note
+ *   end              nothing may follow
+ *
+ * Every byte is accounted for: a short read, a varint past two bytes, invalid UTF-8 or bytes left
+ * over make the link invalid rather than "repaired".
+ */
+export const COFFEE_V2 = 2;
+
+const ascii = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));
+
+export function encodeCoffeePageCompact(page: CoffeePage): string {
+  const clean = checkCoffeePage(page);
+  const to = clean && payAddressBytes(clean.to);
+  if (!clean || !to) throw new Error('not a valid coffee page');
+  const out: number[] = [COFFEE_V2, ...to];
+  const field = (bytes: Uint8Array) => {
+    let n = bytes.length;
+    while (n >= 0x80) {
+      out.push((n & 0x7f) | 0x80);
+      n >>>= 7;
+    }
+    out.push(n, ...bytes);
+  };
+  field(ascii(clean.token));
+  out.push(clean.amounts.length);
+  for (const a of clean.amounts) field(ascii(a));
+  field(utf8.encode(clean.name));
+  field(utf8.encode(clean.note ?? ''));
+  return toBase64Url(Uint8Array.from(out));
+}
+
+/** Reads a version 2 layout (bytes[0] is already known to be 2); null on any irregularity. */
+function readCompact(bytes: Uint8Array): CoffeePage | null {
+  let at = 1 + PAY_ADDRESS_BYTES;
+  if (bytes.length < at) return null;
+  const to = base58Encode(bytes.subarray(1, at));
+  const length = (): number | null => {
+    let n = 0;
+    for (let shift = 0; shift < 14; shift += 7) {
+      if (at >= bytes.length) return null;
+      const b = bytes[at++];
+      n |= (b & 0x7f) << shift;
+      if (!(b & 0x80)) return n;
+    }
+    return null;
+  };
+  const take = (): Uint8Array | null => {
+    const n = length();
+    if (n === null || at + n > bytes.length) return null;
+    const part = bytes.subarray(at, at + n);
+    at += n;
+    return part;
+  };
+  const text = (part: Uint8Array | null) => (part === null ? null : fromUtf8.decode(part));
+  const token = text(take());
+  if (token === null || at >= bytes.length) return null;
+  const count = bytes[at++];
+  if (count < 1 || count > 4) return null;
+  const amounts: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const a = text(take());
+    if (a === null) return null;
+    amounts.push(a);
+  }
+  const name = text(take());
+  const note = text(take());
+  if (name === null || note === null || at !== bytes.length) return null;
+  // The same checks a version 1 link gets: the address's CRC, the token's form, the amounts, the text.
+  const page = checkCoffeePage({ to, name, token, amounts, note: note === '' ? undefined : note });
+  // A layout whose text checkCoffeePage would trim is not one encodeCoffeePageCompact writes.
+  return page && page.name === name && (page.note ?? '') === note ? page : null;
+}
+
 export function decodeCoffeePage(payload: string): CoffeePage | null {
   if (!payload || payload.length > 1500 || !/^[A-Za-z0-9_-]+$/.test(payload)) return null;
   try {
-    const raw = JSON.parse(fromUtf8.decode(fromBase64Url(payload))) as Record<string, unknown>;
+    const bytes = fromBase64Url(payload);
+    if (bytes[0] === COFFEE_V2) return readCompact(bytes);
+    const raw = JSON.parse(fromUtf8.decode(bytes)) as Record<string, unknown>;
     if (raw.v !== 1) return null;
     return checkCoffeePage({ to: raw.t, name: raw.n, token: raw.k, amounts: raw.a, note: raw.m });
   } catch {

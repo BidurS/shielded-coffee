@@ -1,7 +1,8 @@
 import { Download, ExternalLink, QrCode, Share2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { coffeeLinks, type CoffeePage, type TipTarget } from '@shared/anomapay';
+import { COFFEE_WEB_ORIGIN, coffeeLinks, encodeCoffeePageCompact, type CoffeePage, type TipTarget } from '@shared/anomapay';
+import { coffeeEnsLink, coffeeShortLink, type CoffeeEnsAnswer, type LinkStyle } from '@shared/coffee-links';
 import { CopyControl } from '@/components/ui';
 import { Qr } from '@/components/Qr';
 import { selectText } from '@/lib/announce';
@@ -14,6 +15,8 @@ import { useT } from '@/i18n/context';
 import { Trans } from '@/i18n/Trans';
 import { HASH_ROUTER } from '@/i18n/boot';
 import { DisclosureButton, Reveal } from './Disclosure';
+import { EnsLinkPanel, LinkStylePicker, ShortLinkPanel } from './LinkStyle';
+import { API_ELSEWHERE } from '@/lib/coffee-links';
 
 const symbolOf = (token: string) => (token.split(':')[1] ?? token).toUpperCase();
 
@@ -26,32 +29,48 @@ export function LinkField({ text, what, copyLabel, primary, size = 'lg' }: { tex
   const { head, tail } = middleTruncate(text.slice(scheme.length));
   const ref = useRef<HTMLSpanElement>(null);
   return (
-    <div className={cx('flex min-w-0 items-center gap-2 rounded-lg border border-field-line bg-surface-2 pl-3.5 pr-1.5', size === 'lg' ? 'min-h-[52px]' : 'min-h-12')}>
-      <span ref={ref} title={text} className="mono flex min-w-0 flex-1 text-[14px] leading-5 text-fg">
+    // Under 400 px a primary link takes its own line above a full-width button: a wide translated
+    // label ("Sao chép liên kết") would otherwise leave a short link no room at all.
+    <div className={cx('flex min-w-0 items-center gap-2 rounded-lg border border-field-line bg-surface-2 pl-3.5 pr-1.5', size === 'lg' ? 'min-h-[52px]' : 'min-h-12', primary && 'max-[399px]:flex-wrap max-[399px]:py-1.5')}>
+      <span ref={ref} title={text} className={cx('mono flex min-w-0 flex-1 text-[14px] leading-5 text-fg', primary && 'max-[399px]:basis-full max-[399px]:py-1.5')}>
         {/* Exactly `text`, once: the scheme is hidden from the eye but read and selected (a hand copy after a refused clipboard). */}
         {scheme && <span className="sr-only">{scheme}</span>}
         <span className="truncate">{head}</span>
         <span className="shrink-0">{tail}</span>
       </span>
-      <CopyControl text={text} what={what} label={copyLabel} variant={primary ? 'primary' : 'icon'} className={cx('shrink-0', primary && 'min-h-10 px-3.5')} onFail={() => selectText(ref.current)} />
+      <CopyControl text={text} what={what} label={copyLabel} variant={primary ? 'primary' : 'icon'} className={cx('shrink-0', primary && 'min-h-10 px-3.5 max-[399px]:w-full')} onFail={() => selectText(ref.current)} />
     </div>
   );
 }
 
 /**
- * Step 3: the link (the gnoma.eth copy first: no server of Gnoma's can change it), the ways to open
- * and share it, the QR code, the line to publish beside it, one self-check, and the other links.
+ * Step 3: the link style, the link (for the full and compact links, the gnoma.eth copy first: no
+ * server of Gnoma's can change it) and its length, the ways to open and share it, the QR code, the
+ * line to publish beside it, one self-check, and the other links.
  */
-export function ShareBlock({ page, payload, target, lang, copyRef }: {
+export function ShareBlock({ page, payload, target, lang, copyRef, onLink }: {
   page: CoffeePage;
   payload: string;
   target: TipTarget;
   lang: string;
   /** The link row, watched by the phones' link-ready bar. */
   copyRef?: React.Ref<HTMLDivElement>;
+  /** The link of the chosen style (null while it has none yet), for the phones' link-ready bar. */
+  onLink?: (link: string | null) => void;
 }) {
   const t = useT();
   const links = coffeeLinks(payload, { lang });
+  const [style, setStyle] = useState<LinkStyle>('full');
+  const compact = useMemo(() => encodeCoffeePageCompact(page), [page]);
+  const [ens, setEns] = useState<CoffeeEnsAnswer | null>(null);
+  const [code, setCode] = useState<string | null>(null);
+  // The ENS answer counts only while it is this page's address (the panel already compares them).
+  const ensLink = ens && ens.address === target.address ? coffeeEnsLink(ens.name, { lang, amounts: page.amounts }) : null;
+  const chosen: string | null =
+    style === 'full' ? links.ipfs : style === 'compact' ? coffeeLinks(compact, { lang }).ipfs : style === 'ens' ? ensLink : code ? coffeeShortLink(code) : null;
+  useEffect(() => onLink?.(chosen), [chosen, onLink]);
+  // The ENS and short links open where their API lives: on exploreanoma.com unless this copy runs its own (VITE_API_BASE ''), then on this origin.
+  const sameSite = (url: string) => (HASH_ROUTER || API_ELSEWHERE ? url : url.replace(COFFEE_WEB_ORIGIN, ''));
   const qr = useDisclosure();
   const more = useDisclosure();
   const [tested, setTested] = useState(false);
@@ -61,7 +80,7 @@ export function ShareBlock({ page, payload, target, lang, copyRef }: {
   const quote = useRef<HTMLParagraphElement>(null);
   const publishText = t('cof.b.publishText', { head: target.head, tail: target.tail });
   const download = () => {
-    const url = URL.createObjectURL(new Blob([qrSvgFile(links.ipfs)], { type: 'image/svg+xml' }));
+    const url = URL.createObjectURL(new Blob([qrSvgFile(chosen ?? links.ipfs)], { type: 'image/svg+xml' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: 'tip-qr.svg' });
     document.body.appendChild(a);
     a.click();
@@ -71,28 +90,44 @@ export function ShareBlock({ page, payload, target, lang, copyRef }: {
   const B = (c: React.ReactNode) => <strong className="mono whitespace-nowrap font-semibold text-fg">{c}</strong>;
   return (
     <div className="space-y-4">
+      <LinkStylePicker value={style} onChange={setStyle} />
+      {style === 'ens' && <EnsLinkPanel address={target.address} token={page.token} amounts={page.amounts} onAnswer={setEns} />}
+      {style === 'short' && <ShortLinkPanel payload={compact} lang={lang} onCode={setCode} />}
       <div ref={copyRef}>
-        <LinkField text={links.ipfs} what={t('cof.copyWhat.link')} copyLabel={t('cof.b.copyLink')} primary />
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {/* A full page load, like any visitor's: the tip page's policy comes with its own document. */}
-        <Link to={{ pathname: '/coffee', hash: payload }} reloadDocument={!HASH_ROUTER} target="_blank" rel="noopener" className="cbtn cbtn-line">
-          <ExternalLink aria-hidden className="size-4" /> {t('cof.b.open')}
-        </Link>
-        {canShare && (
-          <button type="button" onClick={() => void navigator.share({ url: links.ipfs }).catch(() => {})} className="cbtn cbtn-line">
-            <Share2 aria-hidden className="size-4" /> {t('cof.b.share')}
-          </button>
+        {chosen && (
+          <>
+            <LinkField text={chosen} what={t('cof.copyWhat.link')} copyLabel={t('cof.b.copyLink')} primary />
+            <p className="mt-1.5 text-[13px] leading-5 text-fg-3" aria-live="polite">{t('cof.ls.length', { n: chosen.length })}</p>
+          </>
         )}
-        <button {...qr.button} className="cbtn cbtn-line">
-          <QrCode aria-hidden className="size-4" /> {t('cof.b.qr')}
-        </button>
       </div>
+      {chosen && (
+        <div className="flex flex-wrap gap-2">
+          {/* A full page load, like any visitor's: the tip page's policy comes with its own document. */}
+          {style === 'full' || style === 'compact' ? (
+            <Link to={{ pathname: '/coffee', hash: style === 'full' ? payload : compact }} reloadDocument={!HASH_ROUTER} target="_blank" rel="noopener" className="cbtn cbtn-line">
+              <ExternalLink aria-hidden className="size-4" /> {t('cof.b.open')}
+            </Link>
+          ) : (
+            <a href={sameSite(chosen)} target="_blank" rel="noopener" className="cbtn cbtn-line">
+              <ExternalLink aria-hidden className="size-4" /> {t('cof.b.open')}
+            </a>
+          )}
+          {canShare && (
+            <button type="button" onClick={() => void navigator.share({ url: chosen }).catch(() => {})} className="cbtn cbtn-line">
+              <Share2 aria-hidden className="size-4" /> {t('cof.b.share')}
+            </button>
+          )}
+          <button {...qr.button} className="cbtn cbtn-line">
+            <QrCode aria-hidden className="size-4" /> {t('cof.b.qr')}
+          </button>
+        </div>
+      )}
       <Reveal {...qr.panel}>
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-line bg-surface p-5 lg:shadow-pop">
-          {qr.open && <Qr text={links.ipfs} label={t('cof.b.qr')} large />}
+          {qr.open && chosen && <Qr text={chosen} label={t('cof.b.qr')} large />}
           <p className="text-center text-[13px] leading-5 text-fg-2">
-            <Trans k="cof.b.qrCaption" values={{ host: 'gnoma.eth.limo', head: target.head, tail: target.tail }} tags={{ m: (c) => <span className="mono text-fg">{c}</span> }} />
+            <Trans k="cof.b.qrCaption" values={{ host: chosen && !chosen.startsWith(COFFEE_WEB_ORIGIN) ? 'gnoma.eth.limo' : 'exploreanoma.com', head: target.head, tail: target.tail }} tags={{ m: (c) => <span className="mono text-fg">{c}</span> }} />
           </p>
           <button type="button" onClick={download} className="cbtn cbtn-line">
             <Download aria-hidden className="size-4" /> {t('cof.b.qrDownload')}

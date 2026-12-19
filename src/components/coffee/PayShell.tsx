@@ -172,10 +172,12 @@ function ThemeButton({ inert }: { inert?: boolean }) {
 function PayFooter() {
   const t = useT();
   // A link with no page in it already offers "Make your own" in its notice: one call to action, not two.
-  const { hash } = useLocation();
+  const { hash, pathname } = useLocation();
+  // An ENS name link's page (/coffee/<name>.eth) has no fragment, and offers it too.
+  const tipPage = hash.length > 1 || /\/coffee\/[^/]+$/.test(pathname);
   return (
     <footer className="gutter mx-auto mt-10 flex w-full max-w-[1040px] flex-col gap-2 pb-[calc(9rem+var(--safe-b))] pt-6 lg:pb-8 text-[13px] leading-5 text-fg-2 sm:flex-row sm:items-center sm:justify-between">
-      {hash.length > 1 && <Link to="/labs/coffee" className="tap self-start font-medium text-fg underline underline-offset-[3px]">{t('cof.shell.make')}</Link>}
+      {tipPage && <Link to="/labs/coffee" className="tap self-start font-medium text-fg underline underline-offset-[3px]">{t('cof.shell.make')}</Link>}
       <p>{t('cof.shell.foot')}</p>
     </footer>
   );

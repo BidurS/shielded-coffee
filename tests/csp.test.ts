@@ -32,7 +32,7 @@ const inline = (html: string) =>
   [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].filter(([, attrs]) => !/\ssrc=/.test(attrs) && !/\stype="(?!module"|text\/javascript")/.test(attrs));
 
 const BUILDER_AND_BUTTON = ['/', '/zh', '/ko', '/vi', ...PAYMENT_PAGES.filter((p) => !TIP_PAGE.test(p))];
-const TIP_PAGES = PAYMENT_PAGES.filter((p) => TIP_PAGE.test(p));
+const TIP_PAGES = [...PAYMENT_PAGES, '/coffee/gnoma.eth', '/zh/coffee/gnoma.eth'].filter((p) => TIP_PAGE.test(p));
 
 describe('the payment-page policy', () => {
   it('is the policy exploreanoma.com serves its tip page with, character for character', () => {

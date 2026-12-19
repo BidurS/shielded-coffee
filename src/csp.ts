@@ -51,8 +51,8 @@ export function paymentPolicy(csp: string, origin: string, path: string): string
   return TIP_PAGE.test(path) ? policy : withoutWasm(policy);
 }
 
-/** The tip page, the one page that runs the wallet panel. Same as TIP_PAGE in scripts/lib/verify-live.mjs. */
-export const TIP_PAGE = /^(?:\/[a-z]{2})?\/coffee$/;
+/** The tip page (and an ENS name link's, /coffee/<name>.eth), the one page that runs the wallet panel. Same as TIP_PAGE in scripts/lib/verify-live.mjs. */
+export const TIP_PAGE = /^(?:\/[a-z]{2})?\/coffee(?:\/[^/]+\.eth)?$/;
 
 /** The policy with 'wasm-unsafe-eval' taken out of its script-src (verify-live.mjs has the same). */
 export const withoutWasm = (policy: string) => policy.replace(/(^|;\s*)(script-src [^;]*?) 'wasm-unsafe-eval'/, '$1$2');

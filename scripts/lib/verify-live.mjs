@@ -41,7 +41,7 @@ export function withSource(finding) {
 const HASHED = /^[\w.-]+-[\w-]{8}\.(?:js|css|wasm|woff2?|ttf|svg|png|webp|jpg|avif)$/;
 
 /** The Shielded Coffee pages, in every language: they show where a payment goes. */
-export const PAYMENT_PAGE = /^(?:\/[a-z]{2})?(?:\/labs|\/embed)?\/coffee$/;
+export const PAYMENT_PAGE = /^(?:\/[a-z]{2})?(?:(?:\/labs|\/embed)?\/coffee|\/coffee\/[^/]+\.eth)$/;
 export const PAYMENT_PAGES = ['', '/zh', '/ko', '/vi'].flatMap((pre) => ['/coffee', '/labs/coffee', '/embed/coffee'].map((p) => pre + p));
 /** Cloudflare Web Analytics, which Cloudflare injects into pages; never allowed on payment pages (scripts/verify-live.mjs allows it nowhere). */
 export const BEACON_HOST = 'static.cloudflareinsights.com';
@@ -197,7 +197,7 @@ export function expectedPolicies(rules, path, origin, o = {}) {
 }
 
 /** The tip page, the one page that runs the wallet panel (src/csp.ts TIP_PAGE). */
-export const TIP_PAGE = /^(?:\/[a-z]{2})?\/coffee$/;
+export const TIP_PAGE = /^(?:\/[a-z]{2})?\/coffee(?:\/[^/]+\.eth)?$/;
 
 /** src/csp.ts withoutWasm, the same. */
 export const withoutWasm = (policy) => policy.replace(/(^|;\s*)(script-src [^;]*?) 'wasm-unsafe-eval'/, '$1$2');

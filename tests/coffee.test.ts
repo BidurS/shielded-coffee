@@ -151,11 +151,18 @@ describe('coffee button link: where a tip goes', () => {
 
   it('keeps the tip page and the button free of query reading', () => {
     const coffee = readFileSync(join(__dirname, '..', 'src', 'pages', 'Coffee.tsx'), 'utf8');
-    const tipPage = coffee.slice(coffee.indexOf('export function CoffeePage'));
+    const tipPage = coffee.slice(coffee.indexOf('export function CoffeePage'), coffee.indexOf('// ─── An ENS name link'));
     expect(tipPage).not.toMatch(/useSearchParams|location\.search|URLSearchParams|embedQuery|parseCoffeeStyle|searchParams/);
     // The one query the tip page passes on: the wallet-pay beta switch, which only shows a panel.
     expect([...tipPage.matchAll(/\bsearch\b/g)].length).toBe(2);
     expect(tipPage).toContain('walletPay={walletPayRequested(search)}');
+    // An ENS name link's page reads the query for two things only: its amounts (?a=, through
+    // coffeeEnsAmounts, which keeps valid amounts or falls back to 1, 3, 5) and the same wallet-pay
+    // switch. Its address comes from the API answer alone, checked by checkCoffeePage (coffeeEnsPage).
+    const ensPage = coffee.slice(coffee.indexOf('export function CoffeeEnsPage'));
+    expect(ensPage).not.toMatch(/useSearchParams|location\.search|URLSearchParams|embedQuery|parseCoffeeStyle|searchParams/);
+    expect(ensPage).toContain('coffeeEnsPage(result.answer, coffeeEnsAmounts(search))');
+    expect(ensPage).toContain('walletPay={walletPayRequested(search)}');
     // The tip page's parts (components/coffee) read no query either.
     const dir = join(__dirname, '..', 'src', 'components', 'coffee');
     for (const f of readdirSync(dir)) expect(readFileSync(join(dir, f), 'utf8'), f).not.toMatch(/useSearchParams|location\.search|URLSearchParams|embedQuery|parseCoffeeStyle|searchParams/);

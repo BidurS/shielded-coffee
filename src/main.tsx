@@ -13,6 +13,8 @@ import './index.css';
  * Shielded Coffee: three pages and nothing else.
  *   /labs/coffee     the creator's builder (also served at /)
  *   /coffee#<page>   the tip page; the whole page is in the URL fragment, which no server sees
+ *   /coffee/<name>.eth  an ENS name link's tip page: the Pay Address from the name's `anomapay`
+ *                    text record, read through Gnoma's API (src/lib/coffee-links.ts)
  *   /embed/coffee    the tip button other sites frame
  * Each also under /zh, /ko and /vi. `vite build --mode ipfs` routes in the hash instead (#/coffee#…),
  * for hosts that cannot rewrite deep links (IPFS gateways).
@@ -21,6 +23,7 @@ const Router = import.meta.env.VITE_ROUTER === 'hash' ? HashRouter : BrowserRout
 const PayShell = lazy(() => import('@/components/coffee/PayShell'));
 const CoffeeBuilder = lazy(() => import('@/pages/Coffee').then((m) => ({ default: m.CoffeeBuilder })));
 const CoffeePage = lazy(() => import('@/pages/Coffee').then((m) => ({ default: m.CoffeePage })));
+const CoffeeEnsPage = lazy(() => import('@/pages/Coffee').then((m) => ({ default: m.CoffeeEnsPage })));
 const Embed = lazy(() => import('@/pages/Embed'));
 
 const Fallback = () => <Skeleton className="h-[60vh] w-full rounded-xl" />;
@@ -38,6 +41,7 @@ function App() {
             <Route path="embed/:widget" element={<Embed />} />
             <Route element={<PayShell />}>
               <Route path="coffee" element={<CoffeePage />} />
+              <Route path="coffee/:name" element={<CoffeeEnsPage />} />
               <Route path="labs/coffee" element={<CoffeeBuilder />} />
               <Route index element={<CoffeeBuilder />} />
             </Route>

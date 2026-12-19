@@ -16,7 +16,19 @@ listed below.
 | The host serving the button (iframe) | the embedding site's origin (the browser sends it as the referrer; never its path or query), which exploreanoma.com counts | who views or clicks the button |
 | Anyone with the link | the creator's name, note, amounts and Pay Address | anything about payers |
 | This repository's code | nothing (no backend) | everything |
-| The exploreanoma.com operators | the anonymous page count by route and the embedding-site origins above; for Telegram bot users, the Telegram user id, username and Pay Address until `/forgetpay` | the tip page's contents, who paid whom |
+| The exploreanoma.com operators | the anonymous page count by route and the embedding-site origins above; for Telegram bot users, the Telegram user id, username and Pay Address until `/forgetpay`; the pages behind short codes; which ENS names were looked up | the contents of full and compact links, who paid whom |
+
+## Optional link styles
+
+The full and compact links keep the page in the fragment, so no server sees it. The two optional
+styles do not:
+
+- **Short code** (`/c/<code>`): the page (Pay Address, name, token, amounts, note), its language and
+  the time are stored on Gnoma's server, with no account or visitor attached, and never deleted.
+  The server decides what a code opens.
+- **ENS name link** (`/coffee/<name>.eth`): the name is in the path, so the host sees which name was
+  opened, and Gnoma's API reads its `anomapay` record. ENS records are public and permanent: anyone
+  can see which Pay Address a name points to.
 
 ## Wallet pay (beta)
 
