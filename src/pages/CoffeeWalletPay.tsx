@@ -290,6 +290,30 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
     }
   }
 
+  /**
+   * "Pay from another wallet": forgets this session's choice and opens the picker at once (focus moves
+   * to its heading). Asks the wallets again, as prepare() does, but connects to none and asks for no
+   * signature: picking one then starts prepare() as the picker always does.
+   */
+  async function pickAnother() {
+    remember(null);
+    setChosen(null);
+    abort.current?.abort();
+    const ctl = (abort.current = new AbortController());
+    const announced = await discoverWallets();
+    if (ctl.signal.aborted) return;
+    setFound(announced);
+    const choice = chooseWallet(announced, injectedWallet(), null);
+    // One or none left (a wallet was removed since): nothing to pick between, so Connect asks as usual.
+    setPhase(choice.k === 'pick' ? { k: 'pick', wallets: choice.wallets } : { k: 'idle' });
+  }
+  /** Picked while the fingerprint box is not ticked (it is disabled under the picker): kept for Connect, nothing started. */
+  function keepChoice(w: WalletOption) {
+    remember(w.id);
+    setChosen(w.id);
+    setPhase({ k: 'idle' });
+  }
+
   function resume() {
     if (!pending?.requestId) return;
     abort.current?.abort();
@@ -322,6 +346,8 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
   const lastHere = pending?.status === 'completed' && !!pending.txHash && sameRecipient(pending, head, tail);
   const noWalletHere = found !== null && found.length === 0 && !injectedWallet();
   const startable = phase.k === 'idle' || phase.k === 'error';
+  /** prepare() would start: the fingerprint is confirmed and any unknown last tip acknowledged. */
+  const ready = checked && (!unknownLast || ackUnknown);
 
   return (
     <section aria-labelledby={`${id}-title`} className="slip-container min-w-0 rounded-xl border border-slip-line bg-surface shadow-card">
@@ -396,7 +422,7 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
                 </button>
               )}
               {startable && chosen && (found?.length ?? 0) > 1 && (
-                <button type="button" onClick={() => { remember(null); setChosen(null); }} className="clink min-h-11 text-[13px] leading-5">{wt('cof.wp.otherWallet')}</button>
+                <button type="button" onClick={() => void pickAnother()} className="clink min-h-11 text-[13px] leading-5">{wt('cof.wp.otherWallet')}</button>
               )}
             </>
           )}
@@ -412,7 +438,7 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
               lead={wt('cof.wp.pickLead')}
               cancel={t('cof.w.cancel')}
               wallets={phase.wallets}
-              onPick={(w) => void prepare(w)}
+              onPick={(w) => (ready ? void prepare(w) : keepChoice(w))}
               onCancel={() => setPhase({ k: 'idle' })}
             />
           )}
@@ -455,10 +481,13 @@ export default function CoffeeWalletPay({ page, address, head, tail, amount }: {
           )}
           {/* Only on the page the last tip was for: another creator's page does not show it. */}
           {lastHere && pending?.txHash && phase.k !== 'done' && (
-            <p className="text-[15px] leading-[22px] text-fg-2">
-              {t('cof.w.last')}{' '}
-              <a href={txUrl(pending.txHash)} target="_blank" rel="noopener noreferrer" className="clink mono">{pending.txHash.slice(0, 10)}…</a>
-            </p>
+            <div className="flex flex-wrap items-center gap-x-5 text-[15px] leading-[22px] text-fg-2">
+              <p>
+                {t('cof.w.last')}{' '}
+                <a href={txUrl(pending.txHash)} target="_blank" rel="noopener noreferrer" className="clink mono">{pending.txHash.slice(0, 10)}…</a>
+              </p>
+              <ExtLink href={gnomaTxUrl(pending.txHash)}>{wt('cof.wp.gnomaTx')}</ExtLink>
+            </div>
           )}
         </div>
       </div>

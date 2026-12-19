@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { chooseWallet, discoverWallets, readAnnouncement, safeIcon, type WalletOption } from '../src/lib/walletPay/discover';
 import { sendTip, switchChain, unknownChainError, WalletError, type Eip1193 } from '../src/lib/walletPay/wallet';
@@ -249,5 +251,55 @@ describe('chunk-local messages (src/i18n/lazy.ts)', () => {
     expect(lazyT(coffeeMessages, 'en')('cof.ens.badge', { name: 'alice.eth' })).toBe("Address from alice.eth's ENS record");
     const partial = lazyT({ ...coffeeMessages, ko: { ...coffeeMessages.ko, 'cof.ens.badge': undefined as unknown as string } }, 'ko');
     expect(partial('cof.ens.badge', { name: 'a.eth' })).toBe("Address from a.eth's ENS record");
+  });
+});
+
+describe('the panel: last-tip links and "Pay from another wallet" (CoffeeWalletPay.tsx)', () => {
+  const panel = readFileSync(join(__dirname, '..', 'src', 'pages', 'CoffeeWalletPay.tsx'), 'utf8');
+  const fn = (name: string) => {
+    const start = panel.indexOf(`function ${name}(`);
+    expect(start).toBeGreaterThan(-1);
+    return panel.slice(start, panel.indexOf('\n  }\n', start));
+  };
+
+  it('"Your last wallet tip" links to the chain explorer and to Gnoma Explorer, as the done state does', () => {
+    const last = panel.slice(panel.indexOf("t('cof.w.last')"), panel.indexOf('</div>', panel.indexOf("t('cof.w.last')")));
+    expect(last).toContain('href={txUrl(pending.txHash)}');
+    expect(last).toContain("<ExtLink href={gnomaTxUrl(pending.txHash)}>{wt('cof.wp.gnomaTx')}</ExtLink>");
+    const done = panel.slice(panel.indexOf("phase.k === 'done' && ("), panel.indexOf("phase.k === 'error' && ("));
+    expect(done).toContain("<ExtLink href={gnomaTxUrl(phase.txHash)}>{wt('cof.wp.gnomaTx')}</ExtLink>");
+    expect(panel).toContain('const gnomaTxUrl = (hash: string) => `https://exploreanoma.com/tx/${hash.toLowerCase()}`;');
+    // The link text is in all four lazy tables.
+    for (const l of ['en', 'zh', 'ko', 'vi'] as const) expect(lazyT(walletPayMessages, l)('cof.wp.gnomaTx')).toMatch(/Gnoma Explorer/);
+  });
+
+  it('"Pay from another wallet" opens the picker right away, connecting to nothing and asking for no signature', () => {
+    expect(panel).toMatch(/onClick=\{\(\) => void pickAnother\(\)\}[^>]*>\{wt\('cof\.wp\.otherWallet'\)\}/);
+    const body = fn('pickAnother');
+    expect(body).toContain('remember(null)');
+    expect(body).toContain('await discoverWallets()');
+    expect(body).toContain('chooseWallet(announced, injectedWallet(), null)');
+    expect(body).toContain("{ k: 'pick', wallets: choice.wallets }");
+    // Nothing that reaches the wallet beyond the EIP-6963 announcement request.
+    expect(body).not.toMatch(/connect\(|prepare\(|signAndSend|sendTip|approveExact|switchChain|provider\.current|\.request\(/);
+    // A choice made while the fingerprint is unticked is only kept for Connect.
+    expect(fn('keepChoice')).not.toMatch(/prepare\(|connect\(|provider\.current/);
+    expect(panel).toContain('onPick={(w) => (ready ? void prepare(w) : keepChoice(w))}');
+    expect(panel).toContain('const ready = checked && (!unknownLast || ackUnknown);');
+  });
+
+  it('the picker moves focus to its heading when it opens', () => {
+    const picker = panel.slice(panel.indexOf('function WalletPicker('));
+    expect(picker).toContain('useEffect(() => heading.current?.focus(), [])');
+    expect(picker).toMatch(/<h3 id=\{hid\} ref=\{heading\} tabIndex=\{-1\}/);
+  });
+
+  it('with the session choice forgotten, two announced wallets mean the picker; one left means none', () => {
+    const provider: Eip1193 = { request: async () => null };
+    const a: WalletOption = { id: 'io.metamask', name: 'MetaMask', icon: null, provider };
+    const b: WalletOption = { id: 'io.rabby', name: 'Rabby', icon: null, provider };
+    expect(chooseWallet([a, b], provider, 'io.rabby').k).toBe('one');
+    expect(chooseWallet([a, b], provider, null)).toEqual({ k: 'pick', wallets: [a, b] });
+    expect(chooseWallet([a], provider, null).k).toBe('one');
   });
 });

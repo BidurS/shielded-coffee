@@ -49,11 +49,13 @@ builds the same pages on their own.
    transaction. USDT or USDC on BNB Chain, at most 25 per tip. Private: the recipient. Public: the
    payer's wallet and the deposit amount.
 3. **Telegram `/tip` with [@Exploreanomabot](https://t.me/Exploreanomabot).** The bot replies with
-   a button to the recipient's tip page and never moves money. Private: the payment, made in
-   AnomaPay. Kept by the bot: the creator's Telegram id, username and Pay Address, until `/forgetpay`.
+   two buttons, the recipient's tip page on the site and the same page on the IPFS copy, and never
+   moves money. Private: the payment, made in AnomaPay. Kept by the bot: the creator's Telegram id,
+   username and Pay Address, until `/forgetpay`.
 4. **AI agents.** The read-only `anomapay_*` tools at exploreanoma.com/mcp and the local
-   `gnoma-pay-mcp` server only prepare links; a person approves each tip in AnomaPay. Private: the
-   payment. Kept: nothing on the hosted tools; a ledger on the person's own machine for `gnoma-pay-mcp`.
+   `gnoma-pay-mcp` server check addresses and prepare links; a person approves each tip in
+   AnomaPay. Private: the payment. Kept: nothing on the hosted tools; a ledger on the person's own
+   machine for `gnoma-pay-mcp`.
 
 ### Paying in the AnomaPay app
 

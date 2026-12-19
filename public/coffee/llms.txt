@@ -102,6 +102,12 @@ The builder offers four link styles. The first two need no server; the other two
 | ENS name | `/coffee/<name>.eth` | no (the address comes from the name's ENS record) | only while Gnoma's API is reachable |
 | short code | `/c/<code>` | yes | no |
 
+Trade-offs, in one line each:
+- Full (default): the longest link, and the most robust: nothing stored, no server needed, works everywhere including the IPFS copy.
+- Compact: the same page in about a third fewer characters; nothing stored, no server needed, works everywhere.
+- ENS name: short and readable, and the address comes from a record the creator controls; but Gnoma's API reads and relays that record, the IPFS copy needs the API reachable, the name may be at most 40 characters (`.eth` included), and ENS records are public and permanent: anyone can see which Pay Address a name points to.
+- Short code: the shortest (6 to 8 characters); but the page is stored on Gnoma's server, which decides what the code opens, it does not work on the IPFS copy, and Gnoma makes at most 300 new codes a day across everyone.
+
 #### Compact links (payload version 2)
 
 Same place in the link, same validation, about two thirds of the length: the Pay Address travels as its 135 raw bytes instead of 185 base58 characters inside JSON. The decoder accepts both versions; every version 1 link keeps working. `<payload>` is base64url (no padding) of these bytes:
@@ -165,20 +171,22 @@ It does not check the CRC or the field rules: validate first (section 3, or anom
 
 The page shows the ENS name as the display name, so the name may be at most 40 characters, `.eth` included (a longer name makes no tip page). It asks for `bsc:usdt` and offers 1, 3 and 5; `?a=2,5` (one to four valid amounts, comma-separated) changes the amounts, and nothing else is read from the query. There is no note.
 
-To set one up (current ENS app, names on ENS v2 included):
+To use one, the owner sets the text record `anomapay` on their name to their Pay Address in the ENS app; that is an Ethereum transaction (gas, once). The address then comes from a record the owner controls rather than from the link, but the page reaches it through Gnoma's API: on the IPFS copy (`https://gnoma.eth.limo/#/coffee/<name>.eth`) it opens only while that API is reachable. Because Gnoma's server reads the record and passes it on, the payer should compare the fingerprint with one the creator posted elsewhere.
 
-1. Open `https://app.ens.domains/<name>.eth` and connect the wallet that manages the name.
-2. Records → Edit records → Add record → "Custom record" (a text record with your own key).
-3. Key: `anomapay` (lower case, exactly).
-4. Value: the AnomaPay Pay Address (in AnomaPay: account menu → AnomaPay Address → Copy).
+##### Set up an ENS tip link
+
+1. Open `https://app.ens.domains/<name>.eth` and connect the wallet that manages the name (names on ENS v2 included).
+2. Go to Records, then Edit records, then Add record, and pick "Custom record" (a text record with a key of your own).
+3. Key: `anomapay` (lowercase, exactly that).
+4. Value: your AnomaPay Pay Address (in AnomaPay: account menu, then AnomaPay Address, then Copy).
 5. Save and confirm: one Ethereum transaction, paid in gas.
-6. Wait up to 10 minutes for Gnoma to see the change, then open `https://exploreanoma.com/coffee/<name>.eth`.
+6. Gnoma can take up to 10 minutes to see the change. Then `https://exploreanoma.com/coffee/<name>.eth` (or with `/zh/`, `/ko/`, `/vi/` before `/coffee`; optional `?a=2,5` for the amounts) opens your tip page. The builder at https://exploreanoma.com/labs/coffee checks the record for you. Supporters still compare the 10 + 10 fingerprint with the one you post.
 
-ENS records are public and permanent: anyone can see which Pay Address a name points to. The address then comes from a record the owner controls rather than from the link, but the page reaches it through Gnoma's API: on the IPFS copy (`https://gnoma.eth.limo/#/coffee/<name>.eth`) it opens only while that API is reachable. Because Gnoma's server reads the record and passes it on, the payer should compare the fingerprint with one the creator posted elsewhere.
+ENS records are public and permanent: anyone can see which Pay Address a name points to, and the history of the record stays on Ethereum.
 
 #### Short codes
 
-`https://exploreanoma.com/c/<code>` (6 to 8 letters and digits) redirects (302) to `/coffee#<payload>`, in the language it was made in. Make one with `POST https://exploreanoma.com/api/v2/coffee/short` and a JSON body `{"payload": "<the part after /coffee#>", "lang": "en"}` (`lang` optional: `en`, `zh`, `ko` or `vi`). Only a valid tip page is stored (either version; it is stored as version 2, so the same page always gets the same code); the answer is `{"code", "path"}`, 201 when new and 200 when already stored. Three a minute per address; 429 over that; 503 `daily_limit` when Gnoma has stored as many new pages as it will in 24 hours across everyone (try later; a page already stored still gets its code); 507 if Gnoma has stopped storing new ones. An unknown code shows a "does not exist" page.
+`https://exploreanoma.com/c/<code>` (6 to 8 letters and digits) redirects (302) to `/coffee#<payload>`, in the language it was made in. Make one with `POST https://exploreanoma.com/api/v2/coffee/short` and a JSON body `{"payload": "<the part after /coffee#>", "lang": "en"}` (`lang` optional: `en`, `zh`, `ko` or `vi`). Only a valid tip page is stored (either version; it is stored as version 2, so the same page always gets the same code); the answer is `{"code", "path"}`, 201 when new and 200 when already stored. Three a minute per address; 429 over that; 503 `daily_limit` when Gnoma has stored as many new pages as it will in 24 hours across everyone (300) (try later; a page already stored still gets its code); 507 if Gnoma has stopped storing new ones. An unknown code shows a "does not exist" page.
 
 A short code is the one style that stores the page on Gnoma's server, which decides what the link opens, so the link is only as trustworthy as that server: the payer must compare the fingerprint (which the page always computes from the address it pays) with one the creator posted elsewhere. Short codes do not work on the IPFS copy.
 
@@ -275,7 +283,7 @@ Other methods: `initialize`, `tools/list` (21 read-only tools: the three above p
 - Tip pages and the button make no call to Gnoma's API for the payment. Building links needs no call at all if you encode them yourself (section 2). The exceptions are the two optional styles: an ENS name link's page asks `GET /api/v2/coffee/ens/<name>` once (60 a minute per address), and making a short code is `POST /api/v2/coffee/short` (3 a minute per address).
 - Amounts: tip page and payment request at most 1000000 whole tokens; Telegram /tip at most 10000; wallet pay at most 25 per tip (section 8).
 
-## 8. Pay with your wallet (beta)
+## 8. Pay with your wallet (beta, live since 2026-12-18)
 
 A panel on the tip page lets a payer tip from MetaMask or any browser wallet with no AnomaPay account. Facts:
 - BNB Chain only; tokens with pinned contracts: `bsc:usdt` (tested in production) and `bsc:usdc`. Any other token shows "not available" and the payer uses AnomaPay.
