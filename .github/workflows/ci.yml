@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build          # type-check, vite build, scripts/check-dist.mjs
+      - run: npm run build:ipfs
+      - name: Tests that read the built files
+        run: npx vitest run tests/csp.test.ts tests/verify-live.test.ts
+      - name: pay-mcp package builds
+        run: npm --prefix integrations/pay-mcp run build && npx vitest run tests/pay-mcp.test.ts

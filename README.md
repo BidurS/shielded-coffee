@@ -1,0 +1,205 @@
+# Shielded Coffee
+
+**Get tipped. Keep your wallet to yourself.**
+
+Shielded Coffee turns an AnomaPay Pay Address into a private tip page. A creator pastes their Pay
+Address, picks a few amounts and shares one link (or puts a button on their site). A supporter opens
+the link, compares ten characters at each end of the address, and pays in the official AnomaPay app,
+or straight from a browser wallet. Who paid whom, and how much, stays out of public view, and
+Shielded Coffee never holds money, keys or accounts.
+
+There is no backend. The whole tip page lives in the link, after the `#`, which browsers never send
+to a server. The same page works on exploreanoma.com, on its IPFS copy, or on any static host you
+deploy this repository to.
+
+Built for the BNB Chain Privacy Hackathon (AnomaPay track).
+
+## Live
+
+| | |
+| --- | --- |
+| Make a tip page | https://exploreanoma.com/labs/coffee |
+| Gnoma's own tip page (a real Pay Address) | [exploreanoma.com/coffee#…](https://exploreanoma.com/coffee#eyJ2IjoxLCJ0IjoiM1h6bkY5ZFhvdjZKVWlKanp2bXZIdmlwYk43Zlc0RGI0dUFKeUJjNnNxQnFGZFliYnpZOWtwV2RFNXJaQU1OWXJHQnFNbk54TDZiRGNIcFhQVUVQMnFLcExxRWljbWlLV1B5Y0xkQ2NlcUxIR3Bzb3dQUGo3cFlGTEZxV2l4NUZIWWhpcFZjVWZCaHNhVzFSaGpQNEFNVFA5NUd5RXhUSlFXYzg4bkFMbzN3dDd2QTdDS285YUJTUCIsIm4iOiJHbm9tYSBFeHBsb3JlciIsImsiOiJic2M6dXNkdCIsImEiOlsiMSIsIjMiLCI1Il0sIm0iOiJUaGFua3MgZm9yIGtlZXBpbmcgQW5vbWEgZGF0YSBvcGVuLiJ9) |
+| IPFS copy (same code, no server) | https://gnoma.eth.limo/#/labs/coffee |
+| Telegram tips | [@Exploreanomabot](https://t.me/Exploreanomabot): `/setpay`, `/tip` |
+| MCP tools for AI agents | `POST https://exploreanoma.com/mcp`, tools `anomapay_*` |
+| Integration guide (plain text) | https://exploreanoma.com/coffee/llms.txt (source: `public/coffee/llms.txt`) |
+
+On exploreanoma.com the builder sits inside the Gnoma Explorer, under Experiments. This repository
+builds the same pages on their own.
+
+## How it works
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Creator
+    participant B as Builder (in the browser)
+    actor S as Supporter
+    participant T as Tip page (in the browser)
+    participant A as AnomaPay app (anomapay.app)
+    participant P as AnomaPay prover + chain
+
+    C->>B: paste Pay Address, name, amounts
+    B->>B: check base58 + CRC-32, show fingerprint
+    B-->>C: one link /coffee#<payload>, a QR code, a button snippet
+    C->>S: share the link (post, bio, Telegram, button on a site)
+    S->>T: open the link (the #fragment is never sent to a server)
+    T->>T: decode, re-check the address, show first and last 10 characters
+    S->>T: pick an amount
+    T->>A: open anomapay.app/personal/pay/<payment request>
+    S->>A: compare the 10 + 10 characters, approve
+    A->>P: shielded transfer
+    P-->>C: tokens arrive in the creator's AnomaPay balance
+```
+
+- **The link is the page.** Compact JSON (`{v, t: Pay Address, n: name, k: token, a: amounts, m: note}`),
+  base64url-encoded in the URL fragment (`encodeCoffeePage` in `shared/anomapay.ts`). The builder
+  runs entirely in the browser and sends nothing that is typed into it.
+- **One optional read.** The tip page asks AnomaPay's public `/configuration/all` for the live token
+  list and falls back to a built-in list when it cannot; it never blocks paying.
+- **Three pages:** the builder (`/`, `/labs/coffee`), the tip page (`/coffee#…`) and a sandboxed
+  button for other sites (`/embed/coffee?…#…`, iframe or plain link).
+- **Four languages:** English, 中文, 한국어, Tiếng Việt (`/zh`, `/ko`, `/vi`), every string, checked by
+  tests for missing keys, placeholders and untranslated text.
+- **Sign-in caveat.** anomapay.app forgets a payment request when it has to ask for a sign-in first.
+  The tip page offers "sign in first" (a link to the app's root, carrying nothing) and, after Pay,
+  **Open AnomaPay again** on the same request.
+
+Details: [docs/how-it-works.md](docs/how-it-works.md). Formats: [docs/link-format.md](docs/link-format.md).
+
+## How it uses AnomaPay
+
+The formats follow AnomaPay's published SDK (`@anomaorg/anoma-app-sdk` 2.0.1) and the app's own
+routes, and are pinned by tests.
+
+- **Pay Address.** base58 of 135 bytes: four public keys (33 + 33 + 33 + 32) and a big-endian CRC-32
+  of them. Checked in the builder and again on every tip page, with a precise reason when it fails.
+- **Payment request.** `https://anomapay.app/personal/pay/<base58(135 address bytes ‖ utf8("<network>:<symbol>|<amount>"))>`
+  opens AnomaPay with recipient, token and amount filled in. A send form
+  (`/personal/send?address=…&token=…`) is the fallback.
+- **Token list.** AnomaPay's `/configuration/all`; built-in fallback of USDT and USDC on BNB Chain
+  and Ethereum. Default: USDT on BNB Chain.
+- **Pay with your wallet (beta).** Deposits a tip straight into the creator's Pay Address from any
+  EVM browser wallet, with no AnomaPay account. The SDK builds the resources; the wallet approves
+  exactly the amount for Permit2 (`0x000000000022D473030F116dDEE9F6B43aC78BA3`) when needed and signs
+  one Permit2 message naming Anoma's forwarder; AnomaPay's server proves the transaction and its
+  relayer submits it. Limits:
+  - BNB Chain only: USDT (tested with real tips) and USDC (same pinned path); other tokens show
+    "not available" and the supporter uses AnomaPay;
+  - only one of the page's own amounts, never a typed one, and **at most 25 tokens per tip**;
+  - one signature at a time per browser;
+  - every contract, token and verifying key the signature names is pinned in `shared/walletpay.ts`
+    (from Anoma's published deployments) and cross-checked with AnomaPay's configuration; the keys
+    sent to AnomaPay are compared byte for byte with the Pay Address the page shows.
+
+## What is private, and what is not
+
+| | Private | Public or visible |
+| --- | --- | --- |
+| Who paid whom, how much (payment in AnomaPay) | yes, from the public | AnomaPay itself processes it; its prover sees it while it works |
+| The tip page's contents | never sent to the host (URL fragment) | anyone who has the link can read the name, note, amounts and Pay Address: it is encoded, not encrypted |
+| The Pay Address | | public by design: it only receives, and the page shows it |
+| That a tip page was opened | no cookies, no analytics in this app, fonts served locally | the host sees a page load without the fragment (exploreanoma.com keeps an anonymous count by route); AnomaPay sees the token-list request |
+| Where a button is embedded | the page path and query of the embedding site | the button (iframe) sends the embedding site's origin as the referrer, and exploreanoma.com counts it |
+| Wallet pay (beta) | the recipient | the supporter's wallet address and the deposit amount are public on BNB Chain |
+| Telegram bot | | keeps the creator's Telegram user id, username and Pay Address until `/forgetpay` |
+
+AnomaPay is not available in every region, and it screens addresses on its own servers (a refused
+region gets HTTP 451; a wallet can be declined). Shielded Coffee shows AnomaPay's answer, cannot
+predict it and does not work around it. More: [docs/privacy.md](docs/privacy.md).
+
+## Security model
+
+A tip page is a link to someone's money. The asset to protect is the Pay Address on its way from
+the creator to the supporter's AnomaPay screen.
+
+1. **Fingerprint.** The first and last 10 characters, in groups of five, on the tip page, in the
+   hand-off, in the builder, in the text the creator posts next to their link, and in every
+   integration. The supporter compares them with AnomaPay before approving; a tampered page cannot
+   fake what the creator posted elsewhere.
+2. **One source.** The fingerprint and the payment request come from the same string (`tipTarget`
+   in `shared/anomapay.ts`). There is no second copy to drift.
+3. **Strict Content Security Policy** (`public/_headers`): `script-src 'self' 'wasm-unsafe-eval'`, no
+   inline script (`scripts/check-dist.mjs` fails the build on one), `connect-src` limited to the site
+   and AnomaPay's two hosts, no font or analytics host, `object-src 'none'`, `base-uri 'self'`. The
+   builder and the button get a second policy without `'wasm-unsafe-eval'`. Only the button may be
+   framed. `tests/csp.test.ts` pins it.
+4. **verify-live.** `npm run verify -- --base https://your.host` compares the served HTML, every
+   script and the headers with a local build of the same commit (`--static` for plain static hosts,
+   `--ipfs` for a gateway).
+
+Threat model and reporting: [SECURITY.md](SECURITY.md).
+
+## Run it
+
+Node 20.19 or newer. No environment variables are needed.
+
+```sh
+npm ci
+npm run dev          # http://localhost:5313 (builder at /, tip pages at /coffee#…)
+```
+
+## Test
+
+```sh
+npm run lint
+npm run typecheck
+npm test             # vitest
+npm run build        # type-check, vite build, then scripts/check-dist.mjs
+```
+
+The tests cover the Pay Address, payment-request and tip-link formats, the tip page and builder
+markup rules, the button and its resize protocol, the CSP and the live check, all four languages,
+wallet-pay pins, caps and signing data, the integration guide (its example and both encoders are
+decoded by the site's own decoder), the Telegram `/tip` parsing and both MCP integrations. No test
+moves money; AnomaPay and the wallet are stubbed.
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the same on every push and pull
+request. It needs no secrets and deploys nothing.
+
+## Deploy (static files)
+
+`npm run build` writes `dist/`: HTML, JS, CSS, fonts, one WebAssembly file (wallet pay) and a
+`_headers` file.
+
+- **Cloudflare Pages, Netlify:** both read `dist/_headers`. Add a single-page-app fallback
+  (`/* /index.html 200`) so `/coffee` and `/labs/coffee` load the app.
+- **Hosts without `_headers`:** copy the policies from `public/_headers` into the server's config.
+- **IPFS:** `npm run build:ipfs` writes `dist-ipfs/` with relative paths and hash routes (`/#/coffee#…`).
+
+Tip links the builder writes point to `COFFEE_WEB_ORIGIN` and `COFFEE_IPFS_ORIGIN` in
+`shared/anomapay.ts` (exploreanoma.com and gnoma.eth.limo). A fork that hosts its own copy changes
+those two lines.
+
+## Integrations (examples)
+
+| | |
+| --- | --- |
+| [integrations/telegram-bot](integrations/telegram-bot/) | `/tip` in any Telegram chat, live on @Exploreanomabot (reference code; it runs inside the explorer's Worker) |
+| [integrations/hosted-mcp](integrations/hosted-mcp/) | the three `anomapay_*` tools of exploreanoma.com/mcp (tested here) |
+| [integrations/pay-mcp](integrations/pay-mcp/) | a local MCP server: an agent prepares tips inside a per-tip cap, a daily cap and an allowlist; a person approves in AnomaPay (tested here) |
+
+None of them can move money: each hands a person a link to approve.
+
+## Limitations
+
+- **A page cannot prove who owns an address.** The name is whatever the creator typed ("Name not
+  verified"). The fingerprint, posted by the creator on their own profiles, is the defence.
+- **No payment confirmation.** A shielded payment cannot be seen from outside, so the page cannot
+  tell a creator who paid; only their AnomaPay app shows it.
+- **Wallet pay is beta**, BNB Chain only, at most 25 tokens per tip.
+- **Static hosts differ.** The Worker that serves exploreanoma.com also narrows `script-src` to
+  `/assets/` on payment pages (`src/csp.ts`, kept as a reference); a plain static host serves
+  `public/_headers` as written.
+
+## Credits
+
+- Made by the team behind Gnoma Explorer, the independent Anoma explorer at exploreanoma.com. Not
+  affiliated with, run or endorsed by Anoma, Heliax, AnomaPay or BNB Chain.
+- AnomaPay and `@anomaorg/anoma-app-sdk` are the Anoma team's. Third-party licences: [NOTICE.md](NOTICE.md).
+- Written with the help of an AI coding assistant; every change is covered by the checks above.
+
+## License
+
+[MIT](LICENSE).
